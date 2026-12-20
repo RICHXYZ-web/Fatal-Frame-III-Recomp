@@ -455,3 +455,45 @@ endif()
 if(REIPAN_HAVE_FFMPEG)
     target_compile_definitions(ReiPan PRIVATE REIPAN_HAVE_FFMPEG=1)
 """)
+
+
+# ---- the Options page on a phone ---------------------------------------------
+# - No "Window" choice: on a phone the game always fills the screen, and a
+#   windowed/borderless switch only invites the wrong answer.
+# - A one-tap "Brighter picture" under the picture controls, for a dim panel.
+#   It only raises Brightness (above 1.00 is brighter, 1.00 is untouched); the
+#   other three sliders keep whatever they are set to.
+import glob
+
+_options = glob.glob("src/**/reipan_rml_options.cpp", recursive=True)
+if len(_options) != 1:
+    sys.exit("ERROR: expected one reipan_rml_options.cpp, found %d" % len(_options))
+OPT = _options[0]
+
+window_row = (
+    '    rows.push_back(Choice(\n'
+    '        "Window", Fixed("A window on the desktop, or the whole screen. Alt+Enter "\n'
+    '                        "switches too."),\n'
+    '        {"Windowed", "Borderless fullscreen"},\n'
+    '        [] { return ReiPan_RendererGetWindowMode(); },\n'
+    '        [](int mode) { ReiPan_RendererSetWindowMode(mode); }));\n')
+patch(OPT, window_row, "#ifndef __ANDROID__\n" + window_row + "#endif\n")
+
+reset_row = (
+    '    rows.push_back(Action(\n'
+    '        "Reset picture", Fixed("All four back to 1.00, which skips the pass."),\n'
+    '        "Reset", [] { ReiPan_RendererSetGrade(1.0f, 1.0f, 1.0f, 1.0f); }));\n')
+brighter = (
+    '#ifdef __ANDROID__\n'
+    '    rows.push_back(Action(\n'
+    '        "Brighter picture",\n'
+    '        Fixed("For a dim phone screen: sets Brightness to 1.50 and leaves the "\n'
+    '              "other three as they are. Fine-tune with the sliders above."),\n'
+    '        "Apply", [] {\n'
+    '            float g[4] = {1.0f, 1.0f, 1.0f, 1.0f};\n'
+    '            ReiPan_RendererGetGrade(&g[0], &g[1], &g[2], &g[3]);\n'
+    '            ReiPan_RendererSetGrade(1.5f, g[1], g[2], g[3]);\n'
+    '        }));\n'
+    '#endif\n')
+patch(OPT, reset_row, reset_row + brighter)
+

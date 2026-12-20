@@ -53,8 +53,40 @@ public class ReiPanActivity extends SDLActivity {
         }
     }
 
+    /* The game is landscape only.  SDL asks for an orientation to match the
+     * window it creates; whatever it asks, the answer is landscape (either
+     * way up, following the sensor, even with auto-rotate switched off). */
+    @Override
+    public void setRequestedOrientation(int requestedOrientation) {
+        super.setRequestedOrientation(
+                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+
+    /* Use the whole panel and keep it bright.
+     *  - The window reaches under the camera cut-out, so the game is as wide as
+     *    the screen instead of leaving a black strip beside the notch.
+     *  - The screen brightness is taken to maximum while the game is up
+     *    (it returns to the system setting when the app is left).
+     *  - The screen stays on. */
+    private void applyDisplayMode() {
+        try {
+            android.view.Window window = getWindow();
+            android.view.WindowManager.LayoutParams lp = window.getAttributes();
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode =
+                        android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+            lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL;
+            window.setAttributes(lp);
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch (Throwable ignored) {
+            /* the defaults are fine */
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        applyDisplayMode();
         super.onCreate(savedInstanceState);
         try {
             getWindow().setSustainedPerformanceMode(true);
@@ -79,6 +111,7 @@ public class ReiPanActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        applyDisplayMode();
         /* The surface comes back a moment after onResume. */
         ui.postDelayed(new Runnable() {
             @Override
