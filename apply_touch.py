@@ -594,3 +594,32 @@ quad_new = (
     "}\n")
 patch(R, quad_old, quad_new)
 
+
+
+# ---- a real fullscreen window on the phone: no notch strip, no system bars ----
+# The window used to be created as a plain resizable one and only asked to go
+# fullscreen afterwards, which SDL on Android answers with a window the size of
+# what is left once the status bar and the camera cut-out are taken out (e.g.
+# 1532x672 on a 1612x720 panel), logged as "windowed".  Created with
+# SDL_WINDOW_FULLSCREEN, SDL treats it as fullscreen from the first frame: the
+# bars are hidden, the cut-out mode is applied and the surface is the whole
+# panel.  The window mode is borderless whatever reipan.ini says, because a
+# phone has no desktop to float a window on.
+R = "src/reipan/rendering/reipan_renderer.cpp"
+patch(R,
+      "        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);\n"
+      "    if (g_window == nullptr)\n    {\n        LogSdlError(\"SDL_CreateWindow\");\n",
+      "#ifdef __ANDROID__\n"
+      "        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_FULLSCREEN);\n"
+      "#else\n"
+      "        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);\n"
+      "#endif\n"
+      "    if (g_window == nullptr)\n    {\n        LogSdlError(\"SDL_CreateWindow\");\n")
+patch(R,
+      "     * final size rather than at the windowed one and immediately resized. */\n"
+      "    ApplyWindowMode();\n",
+      "     * final size rather than at the windowed one and immediately resized. */\n"
+      "#ifdef __ANDROID__\n"
+      "    g_window_mode = REIPAN_WINDOW_MODE_BORDERLESS;\n"
+      "#endif\n"
+      "    ApplyWindowMode();\n")
