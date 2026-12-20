@@ -595,31 +595,37 @@ quad_new = (
 patch(R, quad_old, quad_new)
 
 
+# ---- Camera page: one tap to a Resident Evil 4 style view --------------------
+# ReiPan already has an over-the-shoulder camera (Options -> Camera).  This adds a
+# preset that turns it on and frames it the RE4 way: closer behind the player,
+# over the right shoulder, a narrower view, collision on, no drifting back on
+# its own.  Distance, height and offset are taken from the camera's own
+# defaults and scaled, so they stay right whatever units the game uses.
+camera_view_end = (
+    '        [](int value) {\n'
+    '            EditCamera([value](ReiPan_OverShoulderSettings &s) {\n'
+    '                s.enabled = value != 0 ? 1 : 0;\n'
+    '            });\n'
+    '        }));\n')
+re4_row = (
+    '    rows.push_back(Action(\n'
+    '        "Resident Evil 4 view",\n'
+    '        Fixed("Turns the over-the-shoulder camera on and frames it the way "\n'
+    '              "Resident Evil 4 does: closer behind her, over the right "\n'
+    '              "shoulder, a slightly narrower view, no drifting back on its "\n'
+    '              "own. Every slider below can still be changed."),\n'
+    '        "Apply", [] {\n'
+    '            ReiPan_OverShoulderSettings d;\n'
+    '            ReiPan_OverShoulderDefaults(&d);\n'
+    '            d.enabled = 1;\n'
+    '            d.side_left = 0;\n'
+    '            d.collision = 1;\n'
+    '            d.auto_follow = 0;\n'
+    '            d.distance = d.distance * 0.75f < 10.0f ? 10.0f : d.distance * 0.75f;\n'
+    '            d.height = d.height * 0.95f < 10.0f ? 10.0f : d.height * 0.95f;\n'
+    '            d.side = d.side * 1.5f < 3.0f ? 3.0f : (d.side * 1.5f > 12.0f ? 12.0f : d.side * 1.5f);\n'
+    '            d.fov_deg = d.fov_deg > 55.0f ? 55.0f : d.fov_deg;\n'
+    '            ReiPan_OverShoulderSetSettings(&d);\n'
+    '        }));\n')
+patch(OPT, camera_view_end, camera_view_end + re4_row)
 
-# ---- a real fullscreen window on the phone: no notch strip, no system bars ----
-# The window used to be created as a plain resizable one and only asked to go
-# fullscreen afterwards, which SDL on Android answers with a window the size of
-# what is left once the status bar and the camera cut-out are taken out (e.g.
-# 1532x672 on a 1612x720 panel), logged as "windowed".  Created with
-# SDL_WINDOW_FULLSCREEN, SDL treats it as fullscreen from the first frame: the
-# bars are hidden, the cut-out mode is applied and the surface is the whole
-# panel.  The window mode is borderless whatever reipan.ini says, because a
-# phone has no desktop to float a window on.
-R = "src/reipan/rendering/reipan_renderer.cpp"
-patch(R,
-      "        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);\n"
-      "    if (g_window == nullptr)\n    {\n        LogSdlError(\"SDL_CreateWindow\");\n",
-      "#ifdef __ANDROID__\n"
-      "        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_FULLSCREEN);\n"
-      "#else\n"
-      "        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);\n"
-      "#endif\n"
-      "    if (g_window == nullptr)\n    {\n        LogSdlError(\"SDL_CreateWindow\");\n")
-patch(R,
-      "     * final size rather than at the windowed one and immediately resized. */\n"
-      "    ApplyWindowMode();\n",
-      "     * final size rather than at the windowed one and immediately resized. */\n"
-      "#ifdef __ANDROID__\n"
-      "    g_window_mode = REIPAN_WINDOW_MODE_BORDERLESS;\n"
-      "#endif\n"
-      "    ApplyWindowMode();\n")

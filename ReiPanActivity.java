@@ -64,7 +64,7 @@ public class ReiPanActivity extends SDLActivity {
 
     /* Use the whole panel and keep it bright.
      *  - The window reaches under the camera cut-out, so the game is as wide as
-     *    the screen instead of leaving a black strip beside the notch.
+     *    the screen instead of leaving a strip beside the notch.
      *  - The screen brightness is taken to maximum while the game is up
      *    (it returns to the system setting when the app is left).
      *  - The screen stays on. */
@@ -72,15 +72,80 @@ public class ReiPanActivity extends SDLActivity {
         try {
             android.view.Window window = getWindow();
             android.view.WindowManager.LayoutParams lp = window.getAttributes();
+            boolean changed = false;
+
             if (android.os.Build.VERSION.SDK_INT >= 28) {
-                lp.layoutInDisplayCutoutMode =
-                        android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                int wanted = android.os.Build.VERSION.SDK_INT >= 30
+                        ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                if (lp.layoutInDisplayCutoutMode != wanted) {
+                    lp.layoutInDisplayCutoutMode = wanted;
+                    changed = true;
+                }
             }
-            lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL;
-            window.setAttributes(lp);
+            float full = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL;
+            if (lp.screenBrightness != full) {
+                lp.screenBrightness = full;
+                changed = true;
+            }
+            if (changed) {
+                window.setAttributes(lp);
+            }
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } catch (Throwable ignored) {
             /* the defaults are fine */
+        }
+    }
+
+    /* Hide the status bar and the navigation bar (a swipe from the edge shows
+     * them for a moment, then they go away again), and let the window use the
+     * space they leave. */
+    @SuppressWarnings("deprecation")
+    private void hideSystemUi() {
+        try {
+            android.view.Window window = getWindow();
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                window.setDecorFitsSystemWindows(false);
+                android.view.WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) {
+                    controller.hide(android.view.WindowInsets.Type.statusBars()
+                            | android.view.WindowInsets.Type.navigationBars());
+                    controller.setSystemBarsBehavior(
+                            android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
+            } else {
+                window.getDecorView().setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            }
+        } catch (Throwable ignored) {
+            /* the bars stay; nothing else depends on it */
+        }
+    }
+
+    /* SDL restyles the window whenever the game's window changes state (it
+     * shows the bars again and drops the cut-out mode for a window it does not
+     * think of as fullscreen).  Saying it once is not enough, so it is said
+     * again every moment while the game is up. */
+    private final Runnable keepFullscreen = new Runnable() {
+        @Override
+        public void run() {
+            applyDisplayMode();
+            hideSystemUi();
+            ui.postDelayed(this, 1000);
+        }
+    };
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyDisplayMode();
+            hideSystemUi();
         }
     }
 
@@ -88,6 +153,7 @@ public class ReiPanActivity extends SDLActivity {
     protected void onCreate(Bundle savedInstanceState) {
         applyDisplayMode();
         super.onCreate(savedInstanceState);
+        hideSystemUi();
         try {
             getWindow().setSustainedPerformanceMode(true);
         } catch (Throwable ignored) {
@@ -101,6 +167,7 @@ public class ReiPanActivity extends SDLActivity {
 
     @Override
     protected void onPause() {
+        ui.removeCallbacks(keepFullscreen);
         setPaused(true);
         if (pad != null) {
             pad.releaseAll();
@@ -111,7 +178,8 @@ public class ReiPanActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        applyDisplayMode();
+        ui.removeCallbacks(keepFullscreen);
+        ui.post(keepFullscreen);
         /* The surface comes back a moment after onResume. */
         ui.postDelayed(new Runnable() {
             @Override
