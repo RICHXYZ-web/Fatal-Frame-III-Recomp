@@ -497,3 +497,100 @@ brighter = (
     '#endif\n')
 patch(OPT, reset_row, reset_row + brighter)
 
+
+# ---- cutscenes fill the screen ------------------------------------------------
+# movie.c blits the video as one 0..640 x 0..448 sprite, and the renderer then
+# shrinks every 2D sprite back to 4:3 (bars on a wide phone).  A video quad that
+# covers the whole frame skips that shrink, so it spans the screen.
+#
+# Only a quad that fills the frame and stays inside it counts: the map sky also
+# plays a movie, but its geometry reaches past 640 on purpose and is mapped out
+# to the window by the shrink, so it is left alone.
+#
+# kMovieFit picks how the picture fills the screen:
+#   0  stretch to the screen's own shape (no bars; faces are widened on a 20:9 phone)
+#   1  fill and crop: the picture keeps its proportions and the top and bottom
+#      are trimmed
+#   2  as the game draws it (4:3 with bars)
+R = "src/reipan/rendering/reipan_renderer.cpp"
+
+movie_helpers = r"""#ifdef __ANDROID__
+/* How a cutscene fills a phone screen: 0 stretch, 1 fill and crop, 2 as drawn. */
+constexpr int kMovieFit = 0;
+
+/* movie.c's full-frame blit: a quad over the whole 640x448 frame and no more. */
+bool MovieFillsFrame(const float *xy)
+{
+    if (kMovieFit == 2 || xy == nullptr)
+    {
+        return false;
+    }
+
+    float x0 = xy[0];
+    float x1 = xy[0];
+    float y0 = xy[1];
+    float y1 = xy[1];
+    for (int i = 1; i < 4; i++)
+    {
+        x0 = std::min(x0, xy[i * 2 + 0]);
+        x1 = std::max(x1, xy[i * 2 + 0]);
+        y0 = std::min(y0, xy[i * 2 + 1]);
+        y1 = std::max(y1, xy[i * 2 + 1]);
+    }
+
+    const float w = (float)kLogicalWidth;
+    const float h = (float)kLogicalHeight;
+    return x0 <= 4.0f && y0 <= 4.0f && x1 >= w - 4.0f && y1 >= h - 4.0f &&
+           x0 >= -4.0f && y0 >= -4.0f && x1 <= w + 4.0f && y1 <= h + 4.0f;
+}
+
+/* The quad is in frame clip space and is queued without the 4:3 shrink, so it
+ * spans the whole target.  Fill-and-crop grows it about the centre until the
+ * short side is covered: the picture then keeps its proportions. */
+void FitMovieQuad(SpriteVertex *vertices)
+{
+    if (kMovieFit != 1)
+    {
+        return;
+    }
+    for (int i = 0; i < 4; i++)
+    {
+        vertices[i].position[0] *= g_view_extend_y;
+        vertices[i].position[1] *= g_view_extend_x;
+    }
+}
+#endif
+
+"""
+patch(R,
+      "/*\n * The GS SCISSOR box, converted to swapchain pixels for one draw.",
+      movie_helpers + "/*\n * The GS SCISSOR box, converted to swapchain pixels for one draw.")
+
+quad_old = (
+    "    g_quad_raw_alpha = raw_alpha;\n"
+    "    QueueQuad(texture, tex_width, tex_height, vertices,\n"
+    "              true, repeat_uv, min_linear, mag_linear, DRAW_SOURCE_GENERIC,\n"
+    "              depth_test, depth_compare, clip_z_reversed);\n"
+    "    g_quad_raw_alpha = false;\n"
+    "}\n")
+quad_new = (
+    "    g_quad_raw_alpha = raw_alpha;\n"
+    "#ifdef __ANDROID__\n"
+    "    bool keep_frame_aspect = true;\n"
+    "    if (video_draw && MovieFillsFrame(xy))\n"
+    "    {\n"
+    "        FitMovieQuad(vertices);\n"
+    "        keep_frame_aspect = false;\n"
+    "    }\n"
+    "    QueueQuad(texture, tex_width, tex_height, vertices,\n"
+    "              keep_frame_aspect, repeat_uv, min_linear, mag_linear,\n"
+    "              DRAW_SOURCE_GENERIC, depth_test, depth_compare, clip_z_reversed);\n"
+    "#else\n"
+    "    QueueQuad(texture, tex_width, tex_height, vertices,\n"
+    "              true, repeat_uv, min_linear, mag_linear, DRAW_SOURCE_GENERIC,\n"
+    "              depth_test, depth_compare, clip_z_reversed);\n"
+    "#endif\n"
+    "    g_quad_raw_alpha = false;\n"
+    "}\n")
+patch(R, quad_old, quad_new)
+
