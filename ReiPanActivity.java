@@ -62,11 +62,11 @@ public class ReiPanActivity extends SDLActivity {
                 android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
-    /* Use the whole panel and keep it bright.
+    /* Use the whole panel.
      *  - The window reaches under the camera cut-out, so the game is as wide as
      *    the screen instead of leaving a strip beside the notch.
-     *  - The screen brightness is taken to maximum while the game is up
-     *    (it returns to the system setting when the app is left).
+     *  - The phone's own brightness is left alone; the game brightens its own
+     *    picture instead (Options > Display).
      *  - The screen stays on. */
     private void applyDisplayMode() {
         try {
@@ -82,11 +82,6 @@ public class ReiPanActivity extends SDLActivity {
                     lp.layoutInDisplayCutoutMode = wanted;
                     changed = true;
                 }
-            }
-            float full = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL;
-            if (lp.screenBrightness != full) {
-                lp.screenBrightness = full;
-                changed = true;
             }
             if (changed) {
                 window.setAttributes(lp);
