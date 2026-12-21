@@ -38,11 +38,8 @@ public class ReiPanActivity extends SDLActivity {
     private boolean consuming;
     private final int[] loc = new int[2];
 
-    /* Render settings tuned for a Helio G99 class phone (Mali-G57 MC2).  The
-     * renderer reads these from the environment when it starts; a value the
-     * environment already holds is left alone.  Raise the scale for a sharper
-     * picture, lower it for more speed.  "vertex" is the PS2's own lighting
-     * and the cheapest mode; "fragment" is per-pixel and slower. */
+    /* Settings SDL and the renderer read from the environment when they start.
+     * A value the environment already holds is left alone. */
     private static void envDefault(String name, String value) {
         try {
             if (android.system.Os.getenv(name) == null) {
@@ -146,6 +143,14 @@ public class ReiPanActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        /* Audio.  On the phone's low-latency path the sound hardware replays its
+         * last buffer whenever the game is a little late with the next one, which
+         * is heard as a short stretch of sound repeating over and over.  The
+         * ordinary path plays what it has and recovers.  A larger buffer gives
+         * the game more room still (2048 frames is about 43 ms). */
+        envDefault("SDL_ANDROID_LOW_LATENCY_AUDIO", "0");
+        envDefault("SDL_AUDIO_DEVICE_SAMPLE_FRAMES", "2048");
+
         applyDisplayMode();
         super.onCreate(savedInstanceState);
         hideSystemUi();
