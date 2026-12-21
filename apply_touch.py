@@ -650,3 +650,49 @@ patch("src/reipan/reipan_config.cpp",
       '        r->grade_gamma == 1.0f && r->grade_saturation == 1.0f)\n    {\n'
       '        r->grade_brightness = 1.25f;\n    }\n'
       '#endif\n')
+
+
+# ---- Options -> Cheats ---------------------------------------------------------
+# The ImGui "Assists" menu is hidden on the phone (there is no menu bar), so its
+# one feature is brought into the touch menu as a page of its own.  Anything new
+# for the page goes into CheatsPage() below.
+import glob as _glob
+
+_opt = _glob.glob("src/**/reipan_rml_options.cpp", recursive=True)
+if len(_opt) != 1:
+    sys.exit("ERROR: expected one reipan_rml_options.cpp, found %d" % len(_opt))
+CHEAT_OPT = _opt[0]
+
+patch(CHEAT_OPT,
+      '#include "../gameplay/reipan_over_shoulder.h"\n',
+      '#include "../gameplay/reipan_over_shoulder.h"\n'
+      '#include "../debug/reipan_assists.h"\n')
+
+cheats_page = r"""Page CheatsPage()
+{
+    Page page{"cheats", "Cheats", {}};
+    std::vector<Row> &rows = page.rows;
+
+    rows.push_back(Heading("Unlocks"));
+    rows.push_back(Toggle(
+        "Unlock everything",
+        Fixed("Opens every difficulty (Hard and Nightmare), the content a cleared "
+              "game has (memos, the soul list, both endings' gallery movies), "
+              "every bonus-shop item and every extra-mission group. It is put "
+              "back at the start of every frame while it is on, so a new game or a "
+              "loaded save has it too; turning it off stops it and leaves what "
+              "was set."),
+        [] { return ReiPan_AssistsUnlockAll() != 0; },
+        [](bool on) { ReiPan_AssistsSetUnlockAll(on ? 1 : 0); }));
+    return page;
+}
+
+"""
+patch(CHEAT_OPT,
+      "void BuildPages()\n{\n    g_opt.pages.clear();\n",
+      cheats_page + "void BuildPages()\n{\n    g_opt.pages.clear();\n")
+patch(CHEAT_OPT,
+      "    g_opt.pages.push_back(CameraPage());\n",
+      "    g_opt.pages.push_back(CameraPage());\n"
+      "    g_opt.pages.push_back(CheatsPage());\n")
+
