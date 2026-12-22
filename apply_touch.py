@@ -652,228 +652,74 @@ patch("src/reipan/reipan_config.cpp",
       '#endif\n')
 
 
-# ---- Options -> Cheats ---------------------------------------------------------
-# The ImGui "Assists" menu is hidden on the phone (there is no menu bar), so its
-# one feature (Unlock everything) is brought into the touch menu as a page of its
-# own, together with a few in-game cheats.  The in-game ones live in
-# reipan_cheats.cpp, written below, and run at the top of every frame next to
-# the Assists work.  Anything new for the page goes into CheatsPage().
-import glob as _glob
-
-
-def _only(pattern):
-    found = _glob.glob(pattern, recursive=True)
-    if len(found) != 1:
-        sys.exit("ERROR: expected one %s, found %d" % (pattern, len(found)))
-    return found[0]
-
-
-CHEAT_OPT = _only("src/**/reipan_rml_options.cpp")
-ASSIST_CPP = _only("src/**/reipan_assists.cpp")
-CHEAT_DIR = os.path.dirname(ASSIST_CPP)
-
-cheats_h = r"""/* ==========================================================================
- *  reipan/debug/reipan_cheats.h
- *
- *  A few in-game cheats for the Options -> Cheats page. Each one is a state the
- *  game would be in anyway, put back at the top of every frame while it is on,
- *  through the works and calls the game itself uses (player.h, item.h,
- *  ingame_wrk.h). They do nothing outside a running game.
- * ======================================================================== */
-#ifndef REIPAN_CHEATS_H
-#define REIPAN_CHEATS_H
-
-enum
-{
-    REIPAN_CHEAT_HEALTH,        // every player at full HP, every frame
-    REIPAN_CHEAT_FLASH,         // the flash count refilled
-    REIPAN_CHEAT_FILM,          // every film at its most
-    REIPAN_CHEAT_HEAL_ITEMS,    // every healing item at its most
-    REIPAN_CHEAT_COUNT
-};
-
-void ReiPan_CheatsFrame(void);              // game thread, top of every frame
-int  ReiPan_CheatGet(int which);
-void ReiPan_CheatSet(int which, int on);
-void ReiPan_CheatsAddPoints(int points);    // camera points, once
-
-#endif /* REIPAN_CHEATS_H */
-"""
-
-cheats_cpp = r"""/* ==========================================================================
- *  reipan/debug/reipan_cheats.cpp  --  see reipan_cheats.h
- * ======================================================================== */
-#include "reipan/debug/reipan_cheats.h"
-
-#include "ingame/ingame_wrk.h"          // ingame_wrk, IngameWrkAddPoint
-#include "ingame/item/prg/item.h"       // item_dat, ItemSetNum, ITEM_TYPE_*
-#include "ingame/plyr/player.h"         // plyr_wrk, PLYR_WRK, PlyrFlashNumInit
-#include "reipan/debug/reipan_warp.h"   // ReiPan_WarpInGame
-#include "reipan/io/reipan_log.h"       // ReiPan_LogPrintf
-
-namespace
-{
-
-bool g_on[REIPAN_CHEAT_COUNT];
-
-// Full HP for every player work that is alive. A work at 0 HP or in the death
-// scene is left alone: bringing it back mid-scene would only confuse the scene.
-void KeepHealth()
-{
-    for (int i = 0; i < PLYR_NUM; i++)
-    {
-        PLYR_WRK *plyr = &plyr_wrk[i];
-        if (plyr->hp_max <= 0 || plyr->hp <= 0 || plyr->mode == PLYR_MODE_7)
-        {
-            continue;
-        }
-        plyr->hp     = plyr->hp_max;
-        plyr->hp_old = plyr->hp_max;
-    }
-}
-
-// Every item of the given kinds at the most one player can hold. The films are
-// ITEM_TYPE_FILM and the healing items ITEM_TYPE_HP; a limit of 0 is left as it is.
-void FillItems(int type_mask)
-{
-    for (int i = 0; i < ITEM_NUM; i++)
-    {
-        if ((item_dat[i].type & type_mask) == 0 || item_dat[i].max <= 0)
-        {
-            continue;
-        }
-        ItemSetNum((short)i, item_dat[i].max, 1);
-    }
-}
-
-} // namespace
-
-void ReiPan_CheatsFrame(void)
-{
-    bool any = false;
-    for (int i = 0; i < REIPAN_CHEAT_COUNT; i++)
-    {
-        any = any || g_on[i];
-    }
-    if (!any || !ReiPan_WarpInGame() || ingame_wrk.plyr_wrk == nullptr)
-    {
-        return;
-    }
-
-    if (g_on[REIPAN_CHEAT_HEALTH])
-    {
-        KeepHealth();
-    }
-    if (g_on[REIPAN_CHEAT_FLASH])
-    {
-        PlyrFlashNumInit();
-    }
-    if (g_on[REIPAN_CHEAT_FILM])
-    {
-        FillItems(ITEM_TYPE_FILM);
-    }
-    if (g_on[REIPAN_CHEAT_HEAL_ITEMS])
-    {
-        FillItems(ITEM_TYPE_HP);
-    }
-}
-
-int ReiPan_CheatGet(int which)
-{
-    return (which >= 0 && which < REIPAN_CHEAT_COUNT && g_on[which]) ? 1 : 0;
-}
-
-void ReiPan_CheatSet(int which, int on)
-{
-    if (which < 0 || which >= REIPAN_CHEAT_COUNT || g_on[which] == (on != 0))
-    {
-        return;
-    }
-    g_on[which] = on != 0;
-    ReiPan_LogPrintf("[cheats] %d %s\n", which, g_on[which] ? "on" : "off");
-}
-
-void ReiPan_CheatsAddPoints(int points)
-{
-    if (points > 0 && ReiPan_WarpInGame())
-    {
-        IngameWrkAddPoint(points);
-    }
-}
-"""
-
-for _name, _body in (("reipan_cheats.h", cheats_h), ("reipan_cheats.cpp", cheats_cpp)):
-    with open(os.path.join(CHEAT_DIR, _name), "w", newline="\n") as _f:
-        _f.write(_body)
-    print("wrote", os.path.join(CHEAT_DIR, _name))
-
-# run the cheats next to the Assists work, at the top of every frame
-patch(ASSIST_CPP,
-      '#include "reipan/debug/reipan_assists.h"\n',
-      '#include "reipan/debug/reipan_assists.h"\n'
-      '#include "reipan/debug/reipan_cheats.h"\n')
-patch(ASSIST_CPP,
-      "    if (g_unlock_all)\n    {\n        UnlockAll();\n    }\n}\n",
-      "    if (g_unlock_all)\n    {\n        UnlockAll();\n    }\n    ReiPan_CheatsFrame();\n}\n")
-
-patch(CHEAT_OPT,
-      '#include "../gameplay/reipan_over_shoulder.h"\n',
-      '#include "../gameplay/reipan_over_shoulder.h"\n'
-      '#include "../debug/reipan_assists.h"\n'
-      '#include "../debug/reipan_cheats.h"\n')
-
-cheats_page = r"""Page CheatsPage()
+# ---- Options > Cheats -----------------------------------------------------------
+# A tab in the game's own options screen.  "Unlock everything" calls what the
+# Assists menu of the debug bar calls (reipan/debug/reipan_assists.cpp), which the
+# Android build no longer shows.  The two buttons act once, through the game's own
+# functions (player.h: PlyrSetHp / PlyrGetHpMax; item.h: ItemSetNum / item_dat), so
+# nothing is held or rewritten every frame.
+O = "src/reipan/reipan_ui/reipan_rml_options.cpp"
+patch(O,
+      '#include "outgame/option.h"             // GetOptionWrk, OptionInit, OptionApplySound\n',
+      '#include "outgame/option.h"             // GetOptionWrk, OptionInit, OptionApplySound\n'
+      '#include "ingame/ingame_wrk.h"          // ingame_wrk.plyr_wrk\n'
+      '#include "ingame/plyr/player.h"         // PlyrSetHp, PlyrGetHpMax\n'
+      '#include "ingame/item/prg/item.h"       // ItemSetNum, item_dat\n')
+patch(O,
+      '#include "../io/reipan_input.h"\n#include "../reipan_config.h"\n',
+      '#include "../io/reipan_input.h"\n#include "../debug/reipan_assists.h"\n#include "../reipan_config.h"\n')
+patch(O,
+      "void BuildPages()\n{\n",
+      '''Page CheatsPage()
 {
     Page page{"cheats", "Cheats", {}};
     std::vector<Row> &rows = page.rows;
 
-    rows.push_back(Heading("In the game"));
-    rows.push_back(Toggle(
-        "Infinite health",
-        Fixed("Every player is put back to full HP at the start of every frame. "
-              "Hits still play their reaction."),
-        [] { return ReiPan_CheatGet(REIPAN_CHEAT_HEALTH) != 0; },
-        [](bool on) { ReiPan_CheatSet(REIPAN_CHEAT_HEALTH, on ? 1 : 0); }));
-    rows.push_back(Toggle(
-        "Infinite flashes",
-        Fixed("The flash count is refilled every frame."),
-        [] { return ReiPan_CheatGet(REIPAN_CHEAT_FLASH) != 0; },
-        [](bool on) { ReiPan_CheatSet(REIPAN_CHEAT_FLASH, on ? 1 : 0); }));
-    rows.push_back(Toggle(
-        "Infinite film",
-        Fixed("Every film is kept at the most the camera can carry."),
-        [] { return ReiPan_CheatGet(REIPAN_CHEAT_FILM) != 0; },
-        [](bool on) { ReiPan_CheatSet(REIPAN_CHEAT_FILM, on ? 1 : 0); }));
-    rows.push_back(Toggle(
-        "Infinite healing items",
-        Fixed("The healing items are kept at the most one player can hold."),
-        [] { return ReiPan_CheatGet(REIPAN_CHEAT_HEAL_ITEMS) != 0; },
-        [](bool on) { ReiPan_CheatSet(REIPAN_CHEAT_HEAL_ITEMS, on ? 1 : 0); }));
-    rows.push_back(Action(
-        "Camera points",
-        Fixed("Adds 100,000 points to spend on the camera upgrades (the most "
-              "the game holds is 999,999). Works once a game is running."),
-        "Add", [] { ReiPan_CheatsAddPoints(100000); }));
-
-    rows.push_back(Heading("Unlocks"));
     rows.push_back(Toggle(
         "Unlock everything",
-        Fixed("Opens every difficulty (Hard and Nightmare), the content a cleared "
-              "game has (memos, the soul list, both endings' gallery movies), "
-              "every bonus-shop item and every extra-mission group. It is put "
-              "back at the start of every frame while it is on, so a new game or "
-              "a loaded save has it too; turning it off stops it and leaves what "
-              "was set."),
+        Fixed("As a fully played save: every difficulty, the start menu on "
+              "New Game, every bonus-shop entry bought (costumes, accessories, "
+              "gallery pictures, lenses and camera functions), both gallery "
+              "movies and every extra-mission group. It is put back every "
+              "frame while On, since each game start wipes it; a save made "
+              "meanwhile keeps it. Turning it Off leaves what is set."),
         [] { return ReiPan_AssistsUnlockAll() != 0; },
-        [](bool on) { ReiPan_AssistsSetUnlockAll(on ? 1 : 0); }));
+        [](bool value) { ReiPan_AssistsSetUnlockAll(value ? 1 : 0); }));
+
+    rows.push_back(Action(
+        "Full health",
+        Fixed("Fills the current character's health to its maximum. Works "
+              "in a game; nothing happens on the title screen."),
+        "Heal", [] {
+            PLYR_WRK *plyr = ingame_wrk.plyr_wrk;
+            if (plyr != nullptr)
+            {
+                PlyrSetHp(plyr, PlyrGetHpMax(plyr));
+            }
+        }));
+
+    rows.push_back(Action(
+        "Fill films and items",
+        Fixed("Sets the camera films and the healing and candle items of the "
+              "current character to the most they can hold. Keys and story "
+              "items are left alone."),
+        "Fill", [] {
+            for (short id = 0; id < ITEM_NUM; id++)
+            {
+                const ITEM_DAT &dat = item_dat[id];
+                if (dat.type & (ITEM_TYPE_FILM | ITEM_TYPE_HP | ITEM_TYPE_CONSUME))
+                {
+                    ItemSetNum(id, dat.max, 0);
+                }
+            }
+        }));
+
     return page;
 }
 
-"""
-patch(CHEAT_OPT,
-      "void BuildPages()\n{\n    g_opt.pages.clear();\n",
-      cheats_page + "void BuildPages()\n{\n    g_opt.pages.clear();\n")
-patch(CHEAT_OPT,
+void BuildPages()
+{
+''')
+patch(O,
       "    g_opt.pages.push_back(CameraPage());\n",
-      "    g_opt.pages.push_back(CameraPage());\n"
-      "    g_opt.pages.push_back(CheatsPage());\n")
+      "    g_opt.pages.push_back(CameraPage());\n    g_opt.pages.push_back(CheatsPage());\n")
