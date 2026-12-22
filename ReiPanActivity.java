@@ -1,16 +1,23 @@
 package org.reipan.fatalframe3;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
 
@@ -141,19 +148,41 @@ public class ReiPanActivity extends SDLActivity {
         }
     }
 
+    /* The log, the settings and the saves live in /storage/emulated/0/FatalFrame3,
+     * which the app can write only with "All files access".  A fresh install has
+     * not been given it, so it is asked for once, on the first launch; the game
+     * takes the folder from the next start on. */
+    private void askForAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+                || Environment.isExternalStorageManager()) {
+            return;
+        }
+        SharedPreferences prefs = getSharedPreferences("reipan", MODE_PRIVATE);
+        if (prefs.getBoolean("asked_all_files", false)) {
+            return;
+        }
+        prefs.edit().putBoolean("asked_all_files", true).apply();
+        Toast.makeText(this,
+                "Aktifkan \"Izinkan akses ke semua file\", lalu buka game lagi.",
+                Toast.LENGTH_LONG).show();
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable first) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            } catch (Throwable ignored) {
+                /* no settings page to open */
+            }
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        /* Audio.  On the phone's low-latency path the sound hardware replays its
-         * last buffer whenever the game is a little late with the next one, which
-         * is heard as a short stretch of sound repeating over and over.  The
-         * ordinary path plays what it has and recovers.  A larger buffer gives
-         * the game more room still (2048 frames is about 43 ms). */
-        envDefault("SDL_ANDROID_LOW_LATENCY_AUDIO", "0");
-        envDefault("SDL_AUDIO_DEVICE_SAMPLE_FRAMES", "2048");
-
         applyDisplayMode();
         super.onCreate(savedInstanceState);
         hideSystemUi();
+        askForAllFilesAccess();
         try {
             getWindow().setSustainedPerformanceMode(true);
         } catch (Throwable ignored) {
@@ -163,48 +192,7 @@ public class ReiPanActivity extends SDLActivity {
         addContentView(pad, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-
-        /* A moment after the game window is up, once per run. */
-        ui.postDelayed(askAllFilesAccess, 3000);
     }
-
-    /* /storage/emulated/0/FatalFrame3/ holds the log, reipan.ini, the memory
-     * card and the disc image, and the game can only write there with "All
-     * files access".  The switch goes back off whenever the app is installed
-     * again (a build signed with a different key has to be uninstalled first),
-     * and then the game quietly keeps all of it in a private folder nobody can
-     * open.  So: if the access is missing, send the player to the one switch
-     * that gives it, once per run. */
-    private static boolean askedAllFilesAccess = false;
-
-    private final Runnable askAllFilesAccess = new Runnable() {
-        @Override
-        public void run() {
-            if (askedAllFilesAccess || android.os.Build.VERSION.SDK_INT < 30) {
-                return;
-            }
-            askedAllFilesAccess = true;
-            try {
-                if (android.os.Environment.isExternalStorageManager()) {
-                    return;
-                }
-                android.content.Intent intent = new android.content.Intent(
-                        android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        android.net.Uri.parse("package:" + getPackageName()));
-                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(intent);
-            } catch (Throwable ignored) {
-                try {
-                    android.content.Intent any = new android.content.Intent(
-                            android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-                    any.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(any);
-                } catch (Throwable alsoIgnored) {
-                    /* no settings page to offer; the private folder it is */
-                }
-            }
-        }
-    };
 
     @Override
     protected void onPause() {

@@ -1,0 +1,373 @@
+name: Android ARM64 APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - '**'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Apply Android port
+        run: |
+          test -f android-port.zip || { echo "android-port.zip tidak ada di root repo"; exit 1; }
+          rm -rf android-port
+          unzip -q android-port.zip
+          python3 android-port/apply.py
+
+      - name: Android fixes (assets + GPU)
+        run: |
+          python3 - <<'PY'
+          import sys
+
+          def patch(path, old, new):
+              s = open(path, encoding="utf-8").read()
+              if new in s:
+                  print("already patched:", path)
+                  return
+              if s.count(old) != 1:
+                  sys.exit("ERROR: expected 1 match in %s, found %d" % (path, s.count(old)))
+              open(path, "w", encoding="utf-8").write(s.replace(old, new))
+              print("patched:", path)
+
+          patch(
+              "src/reipan/io/reipan_paths.cpp",
+              "    if (IsAssetUrl(base))\n    {\n        dir = \"\";\n",
+              "#ifdef __ANDROID__\n    const bool in_apk = true;\n#else\n    const bool in_apk = IsAssetUrl(base);\n#endif\n    if (in_apk)\n    {\n        dir = \"\";\n",
+          )
+
+          R = "src/reipan/rendering/reipan_renderer.cpp"
+
+          helper = r'''#ifdef __ANDROID__
+          static SDL_GPUDevice *ReiPanMakeGpuDevice(SDL_GPUShaderFormat formats, bool debug, const char *driver, bool relaxed)
+          {
+              SDL_PropertiesID pr = SDL_CreateProperties();
+              SDL_SetBooleanProperty(pr, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
+              SDL_SetBooleanProperty(pr, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, (formats & SDL_GPU_SHADERFORMAT_SPIRV) != 0);
+              SDL_SetBooleanProperty(pr, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXIL_BOOLEAN, (formats & SDL_GPU_SHADERFORMAT_DXIL) != 0);
+              SDL_SetBooleanProperty(pr, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, (formats & SDL_GPU_SHADERFORMAT_MSL) != 0);
+              if (driver != nullptr)
+              {
+                  SDL_SetStringProperty(pr, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, driver);
+              }
+          #ifdef SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN
+              SDL_SetBooleanProperty(pr, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+          #endif
+              if (relaxed)
+              {
+          #ifdef SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN
+                  SDL_SetBooleanProperty(pr, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
+          #endif
+          #ifdef SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN
+                  SDL_SetBooleanProperty(pr, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
+          #endif
+          #ifdef SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN
+                  SDL_SetBooleanProperty(pr, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, false);
+          #endif
+              }
+              SDL_GPUDevice *dev = SDL_CreateGPUDeviceWithProperties(pr);
+              SDL_DestroyProperties(pr);
+              return dev;
+          }
+
+          static SDL_GPUDevice *ReiPanCreateGpuDevice(SDL_GPUShaderFormat formats, bool debug, const char *driver)
+          {
+              SDL_GPUDevice *dev = ReiPanMakeGpuDevice(formats, debug, driver, false);
+              if (dev == nullptr)
+              {
+                  SDL_Log("ReiPan SDL_GPU: retrying with relaxed Vulkan features");
+                  dev = ReiPanMakeGpuDevice(formats, debug, driver, true);
+              }
+              return dev;
+          }
+          #endif
+
+          '''
+          patch(R, "/*\n * A device on the backend SDL names `driver`",
+                helper + "/*\n * A device on the backend SDL names `driver`")
+          patch(R,
+              "    SDL_GPUDevice *device = SDL_CreateGPUDevice(formats, false, driver);\n",
+              "#ifdef __ANDROID__\n    SDL_GPUDevice *device = ReiPanCreateGpuDevice(formats, false, driver);\n#else\n    SDL_GPUDevice *device = SDL_CreateGPUDevice(formats, false, driver);\n#endif\n")
+          PY
+
+      - name: Touch controls (sources)
+        run: |
+          for f in apply_touch.py reipan_touch.h reipan_touch_android.cpp ReiPanActivity.java; do
+            test -f "$f" || { echo "$f tidak ada di root repo"; exit 1; }
+          done
+          python3 apply_touch.py
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build git zip unzip
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android components
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;29.0.14206865"
+
+      - name: Cache FFmpeg (Android)
+        uses: actions/cache@v4
+        with:
+          path: build-ffmpeg-android/install
+          key: ffmpeg-7.1.1-ndk29-arm64-api21-v2
+
+      - name: Build FFmpeg (MPEG-2 decoder for the cutscenes)
+        run: |
+          set -e
+          NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+          PREFIX="$PWD/build-ffmpeg-android/install"
+          if [ ! -f "$PREFIX/lib/libavcodec.a" ]; then
+            mkdir -p build-ffmpeg-android
+            cd build-ffmpeg-android
+            curl -fL --retry 3 -o ffmpeg.tar https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz \
+              || curl -fL --retry 3 -o ffmpeg.tar https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.1.1.tar.gz
+            tar xf ffmpeg.tar
+            cd "$(find . -maxdepth 1 -mindepth 1 -type d ! -name install | head -1)"
+            ./configure \
+              --prefix="$PREFIX" \
+              --target-os=android --arch=aarch64 --cpu=armv8-a --enable-cross-compile \
+              --cc="$TC/bin/aarch64-linux-android21-clang" \
+              --cxx="$TC/bin/aarch64-linux-android21-clang++" \
+              --ar="$TC/bin/llvm-ar" --ranlib="$TC/bin/llvm-ranlib" \
+              --strip="$TC/bin/llvm-strip" --nm="$TC/bin/llvm-nm" \
+              --sysroot="$TC/sysroot" \
+              --extra-cflags="-O2 -fPIC" \
+              --enable-static --disable-shared --enable-pic \
+              --disable-everything --disable-autodetect --disable-programs --disable-doc \
+              --disable-debug --disable-network --disable-avdevice --disable-avformat \
+              --disable-avfilter --disable-swresample \
+              --enable-avcodec --enable-swscale \
+              --enable-decoder=mpeg2video --enable-decoder=mpeg1video \
+              --enable-parser=mpegvideo \
+              || { tail -60 ffbuild/config.log; exit 1; }
+            make -j"$(nproc)"
+            make install
+            cd "$GITHUB_WORKSPACE"
+          fi
+          ls -la "$PREFIX/lib"
+          echo "REIPAN_ANDROID_FFMPEG_DIR=$PREFIX" >> "$GITHUB_ENV"
+
+      - name: Configure Android
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          test -f "$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+          cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-21 -DANDROID_STL=c++_shared -DREIPAN_COMPILE_SHADERS=OFF -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build native library
+        run: |
+          set -o pipefail
+          cmake --build build-android --target ReiPan --parallel 2 -- -k 0 2>&1 | tee build-android/build.log
+
+      - name: Show compile errors
+        if: failure()
+        run: |
+          echo "===== ERRORS ====="
+          grep -B1 -A6 "error:" build-android/build.log | head -150 || true
+          echo "===== FAILED FILES ====="
+          grep "^FAILED" build-android/build.log | cut -c1-200 || true
+
+      - name: Prepare APK project
+        run: |
+          set -e
+          NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+          A=android/app/src/main
+          mkdir -p $A/jniLibs/arm64-v8a $A/java/org/libsdl $A/assets
+
+          for f in build-android/libmain.so \
+                   build-android/_deps/sdl3-build/libSDL3.so \
+                   "$LLVM/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"; do
+            test -f "$f" || { echo "MISSING: $f"; exit 1; }
+            cp "$f" $A/jniLibs/arm64-v8a/
+          done
+          "$LLVM/bin/llvm-strip" --strip-unneeded $A/jniLibs/arm64-v8a/*.so
+          ls -la $A/jniLibs/arm64-v8a/
+
+          SDLJ=build-android/_deps/sdl3-src/android-project/app/src/main/java/org/libsdl/app
+          test -d "$SDLJ" || { echo "MISSING SDL java: $SDLJ"; exit 1; }
+          cp -r "$SDLJ" $A/java/org/libsdl/
+
+          if [ -d resources ]; then cp -r resources $A/assets/; fi
+          if [ -d build-android/ReiPan/resources ]; then
+            mkdir -p $A/assets/resources
+            cp -r build-android/ReiPan/resources/. $A/assets/resources/
+          fi
+          echo "assets: $(find $A/assets -type f | wc -l) files, $(du -sh $A/assets | cut -f1)"
+
+          cat > android/settings.gradle <<'GRADLE_EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "ReiPan"
+          include ':app'
+          GRADLE_EOF
+
+          cat > android/build.gradle <<'GRADLE_EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          GRADLE_EOF
+
+          cat > android/gradle.properties <<'GRADLE_EOF'
+          org.gradle.jvmargs=-Xmx3g
+          android.nonTransitiveRClass=true
+          GRADLE_EOF
+
+          cat > android/app/build.gradle <<'GRADLE_EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'org.reipan.fatalframe3'
+              compileSdk 35
+              buildToolsVersion '35.0.0'
+
+              defaultConfig {
+                  applicationId 'org.reipan.fatalframe3'
+                  minSdk 21
+                  targetSdk 34
+                  versionCode 1
+                  versionName '0.1'
+                  ndk {
+                      abiFilters 'arm64-v8a'
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+
+              packaging {
+                  jniLibs {
+                      useLegacyPackaging = true
+                  }
+              }
+          }
+          GRADLE_EOF
+
+          cat > $A/AndroidManifest.xml <<'MANIFEST_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-feature android:glEsVersion="0x00020000" />
+              <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="false" />
+              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+              <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+
+              <uses-permission android:name="android.permission.VIBRATE" />
+              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
+              <application
+                  android:label="Fatal Frame III (ReiPan)"
+                  android:allowBackup="true"
+                  android:hardwareAccelerated="true">
+
+                  <activity
+                      android:name="org.libsdl.app.SDLActivity"
+                      android:exported="true"
+                      android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+                      android:launchMode="singleInstance"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          MANIFEST_EOF
+
+      - name: Copy UI fonts into APK
+        run: |
+          W=android/app/src/main/assets/resources/fonts
+          mkdir -p $W
+          find build-android -name 'CrimsonText-*.ttf' -exec cp -f {} $W/ \;
+          ls -la $W
+          ls $W/CrimsonText-*.ttf > /dev/null
+
+      - name: Touch controls (manifest)
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#org.libsdl.app.SDLActivity#org.reipan.fatalframe3.ReiPanActivity#' $M
+          grep -q 'android:theme=' $M || sed -i 's#android:exported="true"#android:exported="true"\n            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"#' $M
+          grep -n "ReiPanActivity\|theme" $M
+
+      - name: Remove unused SDL gradle wrapper
+        run: rm -rf build-android/_deps/sdl3-src/android-project/gradle
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Fixed debug signing key
+        run: |
+          test -f reipan-debug.keystore || { echo "reipan-debug.keystore tidak ada di root repo"; exit 1; }
+          mkdir -p "$HOME/.android"
+          cp reipan-debug.keystore "$HOME/.android/debug.keystore"
+
+      - name: Build APK
+        run: |
+          gradle -p android assembleDebug --no-daemon --stacktrace
+          ls -la android/app/build/outputs/apk/debug/
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: reipan-android-arm64-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Publish APK to Releases
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-android --yes --cleanup-tag || true
+          gh release create latest-android android/app/build/outputs/apk/debug/app-debug.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Android build (${GITHUB_SHA::7})" \
+            --notes "Debug APK built from commit ${GITHUB_SHA::7}"
