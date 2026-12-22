@@ -163,7 +163,48 @@ public class ReiPanActivity extends SDLActivity {
         addContentView(pad, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+
+        /* A moment after the game window is up, once per run. */
+        ui.postDelayed(askAllFilesAccess, 3000);
     }
+
+    /* /storage/emulated/0/FatalFrame3/ holds the log, reipan.ini, the memory
+     * card and the disc image, and the game can only write there with "All
+     * files access".  The switch goes back off whenever the app is installed
+     * again (a build signed with a different key has to be uninstalled first),
+     * and then the game quietly keeps all of it in a private folder nobody can
+     * open.  So: if the access is missing, send the player to the one switch
+     * that gives it, once per run. */
+    private static boolean askedAllFilesAccess = false;
+
+    private final Runnable askAllFilesAccess = new Runnable() {
+        @Override
+        public void run() {
+            if (askedAllFilesAccess || android.os.Build.VERSION.SDK_INT < 30) {
+                return;
+            }
+            askedAllFilesAccess = true;
+            try {
+                if (android.os.Environment.isExternalStorageManager()) {
+                    return;
+                }
+                android.content.Intent intent = new android.content.Intent(
+                        android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName()));
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+            } catch (Throwable ignored) {
+                try {
+                    android.content.Intent any = new android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+                    any.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(any);
+                } catch (Throwable alsoIgnored) {
+                    /* no settings page to offer; the private folder it is */
+                }
+            }
+        }
+    };
 
     @Override
     protected void onPause() {
