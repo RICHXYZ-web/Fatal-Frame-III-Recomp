@@ -108,6 +108,11 @@ jobs:
           done
           python3 apply_touch.py
 
+      - name: Indonesian menus
+        run: |
+          test -f apply_lang.py || { echo "apply_lang.py tidak ada di root repo"; exit 1; }
+          python3 apply_lang.py
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -342,6 +347,12 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Fixed debug signing key
+        run: |
+          test -f reipan-debug.keystore || { echo "reipan-debug.keystore tidak ada di root repo"; exit 1; }
+          mkdir -p "$HOME/.android"
+          cp reipan-debug.keystore "$HOME/.android/debug.keystore"
+
       - name: Build APK
         run: |
           gradle -p android assembleDebug --no-daemon --stacktrace
@@ -353,8 +364,6 @@ jobs:
           name: reipan-android-arm64-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
 
       - name: Publish APK to Releases
         continue-on-error: true
