@@ -10,6 +10,10 @@ Indonesian) and puts the lookup where the options page writes its text out.
 A "Menu language" choice at the top of Options -> Game switches between English
 and Indonesian; the choice is remembered.  The game's own text (dialogue, notes,
 items) is not changed by this.
+
+It also adds a text dumper for the translation of the game itself (see
+reipan_msgdump.cpp): with an empty file FatalFrame3/dump_messages.txt present,
+the game writes its message data to FatalFrame3/msgdump_lang<N>.txt once per run.
 """
 import glob
 import os
@@ -576,3 +580,168 @@ patch(OPT,
       '        {"English", "Bahasa Indonesia"},\n'
       "        [] { return ReiPanUiLang::Get(); },\n"
       "        [](int value) { ReiPanUiLang::Set(value); }));\n")
+
+
+# ---- the game's own text, written out once for the translation ---------------
+MSGDUMP_CPP = r"""/* ==========================================================================
+ *  reipan/reipan_ui/reipan_msgdump.cpp  --  the game's text, written out once
+ *
+ *  Needed for a translation: the message data of the current language, as the
+ *  game holds it.  message.c calls ReiPan_MsgDumpOnce() from GetMsgDataAddr();
+ *  the first call per run, and only if the file
+ *
+ *      /storage/emulated/0/FatalFrame3/dump_messages.txt
+ *
+ *  exists (make an empty one), writes
+ *
+ *      /storage/emulated/0/FatalFrame3/msgdump_lang<N>.txt
+ *
+ *  with one line per message:   T<type> I<id> : <bytes in hex>
+ *
+ *  The data is two levels of offset tables from its start (see GetMsgDataAddr):
+ *  a table of tables by type, then each table's messages by id.  A message is
+ *  a byte stream ended by 0xff; 0xf0..0xf8, 0xfa, 0xfc and 0xfd carry one more
+ *  byte (message.h lists the codes).
+ * ======================================================================== */
+#include <stdio.h>
+
+#ifndef REIPAN_MSGDUMP_DIR
+#define REIPAN_MSGDUMP_DIR "/storage/emulated/0/FatalFrame3/"
+#endif
+
+#ifdef __ANDROID__
+#include <SDL3/SDL_log.h>
+#define MSGDUMP_LOG(...) SDL_Log(__VA_ARGS__)
+#else
+#define MSGDUMP_LOG(...) ((void)0)
+#endif
+
+namespace
+{
+bool g_checked = false;
+
+// Little-endian word, as the PS2 stored it.
+unsigned Read32(const unsigned char *p)
+{
+    return (unsigned)p[0] | ((unsigned)p[1] << 8) | ((unsigned)p[2] << 16) | ((unsigned)p[3] << 24);
+}
+
+// Length of the stream at p including its 0xff, or 0 if it does not end soon.
+unsigned StreamLength(const unsigned char *p)
+{
+    unsigned i = 0;
+    while (i < 8192)
+    {
+        const unsigned char b = p[i];
+        if (b == 0xff)
+        {
+            return i + 1;
+        }
+        const bool has_arg = (b >= 0xf0 && b <= 0xf8) || b == 0xfa || b == 0xfc || b == 0xfd;
+        i += has_arg ? 2 : 1;
+    }
+    return 0;
+}
+} // namespace
+
+void ReiPan_MsgDumpOnce(const unsigned char *top, int language)
+{
+    if (g_checked || top == nullptr)
+    {
+        return;
+    }
+    g_checked = true;
+
+    FILE *flag = fopen(REIPAN_MSGDUMP_DIR "dump_messages.txt", "rb");
+    if (flag == nullptr)
+    {
+        return;
+    }
+    fclose(flag);
+
+    char path[160];
+    snprintf(path, sizeof(path), REIPAN_MSGDUMP_DIR "msgdump_lang%d.txt", language);
+    FILE *out = fopen(path, "wb");
+    if (out == nullptr)
+    {
+        MSGDUMP_LOG("ReiPan msgdump: cannot write %s", path);
+        return;
+    }
+
+    const unsigned kMaxOffset = 0x400000;  // nothing in the data is further than this
+    const unsigned type_table = Read32(top);
+    const unsigned types      = type_table / 4;
+    if (types == 0 || types > 256)
+    {
+        MSGDUMP_LOG("ReiPan msgdump: the data does not look like message tables (first word %u)", type_table);
+        fclose(out);
+        return;
+    }
+
+    int messages = 0;
+    for (unsigned t = 0; t < types; t++)
+    {
+        const unsigned table = Read32(top + t * 4);
+        if (table == 0 || table >= kMaxOffset)
+        {
+            continue;
+        }
+
+        // The table ends where its lowest message begins.
+        unsigned limit = 0xffffffffu;
+        unsigned count = 0;
+        while (count < 8192 && table + count * 4 < limit)
+        {
+            const unsigned value = Read32(top + table + count * 4);
+            if (value != 0 && value < limit)
+            {
+                limit = value;
+            }
+            count++;
+        }
+
+        for (unsigned id = 0; id < count; id++)
+        {
+            const unsigned offset = Read32(top + table + id * 4);
+            if (offset == 0 || offset >= kMaxOffset)
+            {
+                continue;
+            }
+            const unsigned length = StreamLength(top + offset);
+            if (length == 0)
+            {
+                continue;
+            }
+            fprintf(out, "T%u I%u :", t, id);
+            for (unsigned i = 0; i < length; i++)
+            {
+                fprintf(out, " %02x", top[offset + i]);
+            }
+            fputc('\n', out);
+            messages++;
+        }
+    }
+    fclose(out);
+    MSGDUMP_LOG("ReiPan msgdump: %d messages of language %d written to %s", messages, language, path);
+}
+"""
+
+with open(os.path.join(UI_DIR, "reipan_msgdump.cpp"), "w", encoding="utf-8", newline="\n") as f:
+    f.write(MSGDUMP_CPP)
+print("wrote", os.path.join(UI_DIR, "reipan_msgdump.cpp"))
+
+MSG_C = only("src/**/graph2d/message.c")
+patch(MSG_C,
+      '#include "ingame/event/prg/ev_get.h"    // EvBinChangeAddr4\n',
+      '#include "ingame/event/prg/ev_get.h"    // EvBinChangeAddr4\n'
+      "\n"
+      "// reipan_msgdump.cpp: the loaded message data, written out once when asked for.\n"
+      "void ReiPan_MsgDumpOnce(const unsigned char *top, int language);\n")
+patch(MSG_C,
+      "    u_char *top = (u_char *)ReiPan_GetHostPointer(MSG_DATA_ADRS);\n"
+      "    u_char *addr;\n\n"
+      "    addr = EvBinChangeAddr4(top, top + msg_type * 4);\n",
+      "    u_char *top = (u_char *)ReiPan_GetHostPointer(MSG_DATA_ADRS);\n"
+      "    u_char *addr;\n\n"
+      "    ReiPan_MsgDumpOnce(top, GetSysWrk()->GetLanguage());\n"
+      "    addr = EvBinChangeAddr4(top, top + msg_type * 4);\n")
