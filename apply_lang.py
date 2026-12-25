@@ -598,6 +598,10 @@ MSGDUMP_CPP = r"""/* ===========================================================
  *
  *  with one line per message:   T<type> I<id> : <bytes in hex>
  *
+ *  and, whether or not the layout below is right, the raw data itself:
+ *
+ *      /storage/emulated/0/FatalFrame3/msgraw_lang<N>.bin   (256 KB)
+ *
  *  The data is two levels of offset tables from its start (see GetMsgDataAddr):
  *  a table of tables by type, then each table's messages by id.  A message is
  *  a byte stream ended by 0xff; 0xf0..0xf8, 0xfa, 0xfc and 0xfd carry one more
@@ -658,6 +662,21 @@ void ReiPan_MsgDumpOnce(const unsigned char *top, int language)
         return;
     }
     fclose(flag);
+
+    // First the data itself, untouched: 256 KB from its start, more than any
+    // language file holds.  Whatever the layout turns out to be, it can be
+    // read from this.
+    char raw_path[160];
+    snprintf(raw_path, sizeof(raw_path), REIPAN_MSGDUMP_DIR "msgraw_lang%d.bin", language);
+    if (FILE *raw = fopen(raw_path, "wb"))
+    {
+        fwrite(top, 1, 0x40000, raw);
+        fclose(raw);
+        MSGDUMP_LOG("ReiPan msgdump: raw data of language %d written to %s", language, raw_path);
+    }
+    MSGDUMP_LOG("ReiPan msgdump: first bytes %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
+                top[0], top[1], top[2], top[3], top[4], top[5], top[6], top[7],
+                top[8], top[9], top[10], top[11]);
 
     char path[160];
     snprintf(path, sizeof(path), REIPAN_MSGDUMP_DIR "msgdump_lang%d.txt", language);
