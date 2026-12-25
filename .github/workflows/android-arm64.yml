@@ -113,6 +113,11 @@ jobs:
           test -f apply_lang.py || { echo "apply_lang.py tidak ada di root repo"; exit 1; }
           python3 apply_lang.py
 
+      - name: Game text
+        run: |
+          test -f apply_gametext.py || { echo "apply_gametext.py tidak ada di root repo"; exit 1; }
+          python3 apply_gametext.py
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
