@@ -5,6 +5,7 @@ Run from the repo root, after android-port/apply.py:
     python3 touch/apply_touch.py
 """
 import os
+import re
 import shutil
 import sys
 
@@ -452,6 +453,12 @@ patch(K,
     endif()
 endif()
 
+# Without the decoder every cutscene is sound over a black screen: stop the
+# build here instead of shipping such an APK.
+if(ANDROID AND NOT REIPAN_HAVE_FFMPEG)
+    message(FATAL_ERROR "FFmpeg for Android not found (REIPAN_ANDROID_FFMPEG_DIR='$ENV{REIPAN_ANDROID_FFMPEG_DIR}'); cutscenes would be black.")
+endif()
+
 if(REIPAN_HAVE_FFMPEG)
     target_compile_definitions(ReiPan PRIVATE REIPAN_HAVE_FFMPEG=1)
 """)
@@ -737,3 +744,83 @@ patch(R,
       "                                    (int)(g_dyn_res * 100.0f + 0.5f));\n"
       "#endif\n\n"
       "        if (render_width != logged_render_width ||\n")
+
+
+# ---- cutscene diagnostics: each stage of the movie chain says so in reipan.log --
+M = "src/sdk/libmpeg_video.cpp"
+patch(M, '#include <string.h>\n', '#include <string.h>\n\n#include <SDL3/SDL_log.h>\n')
+patch(M,
+      "    if (avcodec_open2(g_video.ctx, g_video.codec, nullptr) < 0)\n        return false;\n",
+      "    if (avcodec_open2(g_video.ctx, g_video.codec, nullptr) < 0)\n    {\n"
+      "        SDL_Log(\"ReiPan movie: MPEG-2 decoder failed to open\");\n"
+      "        return false;\n    }\n"
+      "    SDL_Log(\"ReiPan movie: MPEG-2 decoder open\");\n")
+patch(M,
+      "        g_video.starved = true;\n        return 0;\n",
+      "        if (!g_video.starved && !g_video.have_first)\n"
+      "            SDL_Log(\"ReiPan movie: no picture yet, %d bytes pending\", ReiPanMpegVideoPending());\n"
+      "        g_video.starved = true;\n        return 0;\n")
+patch(M,
+      "    mp->frameCount++;\n",
+      "    mp->frameCount++;\n\n"
+      "    if (!g_video.have_first)\n"
+      "        SDL_Log(\"ReiPan movie: first picture %dx%d, %s path\", w, h,\n"
+      "                direct != nullptr ? \"direct\" : \"GS\");\n")
+patch(M,
+      "    (void)mp; (void)rgb32; (void)qwc;\n    return 0;\n",
+      "    (void)mp; (void)rgb32; (void)qwc;\n"
+      "    static bool told = false;\n"
+      "    if (!told)\n    {\n        told = true;\n"
+      "        SDL_Log(\"ReiPan movie: this build has NO FFmpeg; cutscenes stay black\");\n    }\n"
+      "    return 0;\n")
+
+R = "src/reipan/rendering/reipan_renderer.cpp"
+patch(R,
+      "        pending.rgba = std::move(rgba);\n",
+      "        pending.rgba = std::move(rgba);\n"
+      "        static unsigned int shown_generation = 0;\n"
+      "        if (shown_generation != generation)\n        {\n"
+      "            shown_generation = generation;\n"
+      "            SDL_Log(\"ReiPan movie: renderer got %dx%d for a %dx%d texture\",\n"
+      "                    frame_w, frame_h, want_w, want_h);\n        }\n")
+
+
+# ---- cutscene diagnostics, file side: printf never reaches reipan.log on Android --
+for F, inc in (("src/reipan/io/reipan_moviestream.cpp", '#include "reipan_paths.h"\n'),
+               ("src/system/playpss/my_strfile.c", '#include "system/eeiop/file_stream.h"')):
+    s = open(F, encoding="utf-8").read()
+    if "ReiPan movie log" not in s:
+        at = s.index("\n", s.index(inc.strip())) + 1
+        s = s[:at] + ("\n/* ReiPan movie log */\n#ifdef __ANDROID__\n#include <SDL3/SDL_log.h>\n"
+                      "#define printf(...) SDL_Log(__VA_ARGS__)\n#endif\n") + s[at:]
+        open(F, "w", encoding="utf-8").write(s)
+        print("patched:", F)
+
+V = "src/graphics/movie/movie.c"
+patch(V, "int StartMovie(int file_no, int vol, int audio_flg)\n{\n",
+      "#include <SDL3/SDL_log.h>\n\n"
+      "int StartMovie(int file_no, int vol, int audio_flg)\n{\n"
+      "    SDL_Log(\"ReiPan movie: start file %d, audio %d\", file_no, audio_flg);\n")
+patch(V, "        MovieRsrcsFree(&rsrcs, movie_audio_flg);\n        return 0;\n    }\n\n    if (movie_audio_flg != 0)",
+      "        SDL_Log(\"ReiPan movie: not enough memory to start\");\n"
+      "        MovieRsrcsFree(&rsrcs, movie_audio_flg);\n        return 0;\n    }\n\n    if (movie_audio_flg != 0)")
+patch(V, "    playPssStart(MyStrRead, &rsrcs);\n",
+      "    SDL_Log(\"ReiPan movie: file opened, filling buffers\");\n"
+      "    playPssStart(MyStrRead, &rsrcs);\n"
+      "    SDL_Log(\"ReiPan movie: playback started\");\n")
+
+Q = "src/system/playpss/playpss.c"
+s = open(Q, encoding="utf-8").read()
+if "ReiPan movie: stalled" not in s:
+    s, n = re.subn(r"(while \(\(muxBuffFullness = fileRead\([^\n]*\)\) == 0\)\s*\{)",
+                   r"""unsigned int spins = 0;
+        \1
+            if (++spins == 2000000u)
+                SDL_Log("ReiPan movie: stalled, the file read returns nothing");""", s)
+    if n != 1:
+        sys.exit("ERROR: fillBuff read loop not found")
+    first = s.index("#include")
+    s = s[:first] + "#include <SDL3/SDL_log.h>\n" + s[first:]
+    open(Q, "w", encoding="utf-8").write(s)
+    print("patched:", Q)
+
