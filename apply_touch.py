@@ -824,3 +824,25 @@ if "ReiPan movie: stalled" not in s:
     open(Q, "w", encoding="utf-8").write(s)
     print("patched:", Q)
 
+
+
+# ---- font download: one refused request from GitHub must not fail the build ------
+patch("cmake/rmlui.cmake",
+      '    file(DOWNLOAD "${REIPAN_UI_FONT_URL}/${font_remote}"\n',
+      '''    foreach(attempt RANGE 1 5)
+        if(EXISTS "${REIPAN_UI_FONT_DIR}/${font_local}")
+            file(SHA256 "${REIPAN_UI_FONT_DIR}/${font_local}" font_have)
+            if(font_have STREQUAL font_hash)
+                break()
+            endif()
+        endif()
+        file(DOWNLOAD "${REIPAN_UI_FONT_URL}/${font_remote}"
+             "${REIPAN_UI_FONT_DIR}/${font_local}" STATUS font_status TLS_VERIFY ON)
+        list(GET font_status 0 font_code)
+        if(NOT font_code EQUAL 0)
+            message(STATUS "Font ${font_remote}, attempt ${attempt}: ${font_status}")
+            execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 15)
+        endif()
+    endforeach()
+    file(DOWNLOAD "${REIPAN_UI_FONT_URL}/${font_remote}"
+''')
