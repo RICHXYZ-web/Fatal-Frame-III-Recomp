@@ -17,7 +17,15 @@ import android.provider.Settings;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.hardware.input.InputManager;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.widget.Toast;
+
+import java.util.Locale;
 
 import org.libsdl.app.SDLActivity;
 
@@ -39,11 +47,121 @@ public class ReiPanActivity extends SDLActivity {
      * window's surface is gone then and the GPU swapchain must not be touched. */
     public static native void nativeSetPaused(boolean paused);
 
+    /* {frames, render w, render h, output w, output h, dynamic resolution %} */
+    private static native void nativeStats(int[] out);
+
+    /* The touch pad fades out after this long with no finger on the screen. */
+    private static final long HIDE_AFTER_MS = 4000;
+
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private PadView pad;
     private boolean consuming;
     private final int[] loc = new int[2];
+
+    private TextView statsView;
+    private InputManager inputManager;
+    private boolean gamepadConnected;
+    private final int[] stats = new int[6];
+    private int lastFrames;
+    private long lastStatsNs;
+
+    private final Runnable hidePad = new Runnable() {
+        @Override
+        public void run() {
+            if (pad != null) {
+                pad.animate().alpha(0f).setDuration(300);
+            }
+        }
+    };
+
+    private void showPad() {
+        ui.removeCallbacks(hidePad);
+        pad.animate().cancel();
+        pad.setAlpha(1f);
+    }
+
+    private void hidePadLater() {
+        ui.removeCallbacks(hidePad);
+        ui.postDelayed(hidePad, HIDE_AFTER_MS);
+    }
+
+    private static boolean hasGamepad() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d == null || d.isVirtual()) {
+                continue;
+            }
+            /* Both, so that a fingerprint reader or remote that only claims
+             * gamepad keys does not take the touch pad away. */
+            int s = d.getSources();
+            if ((s & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                    && (s & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void refreshGamepad() {
+        if (pad == null) {
+            return;
+        }
+        gamepadConnected = hasGamepad();
+        if (gamepadConnected) {
+            ui.removeCallbacks(hidePad);
+            consuming = false;
+            pad.releaseAll();
+            pad.setVisibility(View.INVISIBLE);
+        } else {
+            pad.setVisibility(View.VISIBLE);
+            showPad();
+            hidePadLater();
+        }
+    }
+
+    private final InputManager.InputDeviceListener deviceListener =
+            new InputManager.InputDeviceListener() {
+        @Override
+        public void onInputDeviceAdded(int id) {
+            refreshGamepad();
+        }
+
+        @Override
+        public void onInputDeviceRemoved(int id) {
+            refreshGamepad();
+        }
+
+        @Override
+        public void onInputDeviceChanged(int id) {
+            /* Not a plug or unplug: leave the fade timer alone. */
+            if (hasGamepad() != gamepadConnected) {
+                refreshGamepad();
+            }
+        }
+    };
+
+    private final Runnable updateStats = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                nativeStats(stats);
+                long now = SystemClock.elapsedRealtimeNanos();
+                if (lastStatsNs != 0 && stats[1] > 0) {
+                    double fps = (stats[0] - lastFrames) * 1e9 / (now - lastStatsNs);
+                    statsView.setText(String.format(Locale.US,
+                            "%.0f FPS  |  %dx%d (%d%%)  >  %dx%d",
+                            fps, stats[1], stats[2], stats[5], stats[3], stats[4]));
+                    statsView.setVisibility(View.VISIBLE);
+                }
+                lastFrames = stats[0];
+                lastStatsNs = now;
+            } catch (UnsatisfiedLinkError ignored) {
+                /* the native library is not loaded yet */
+            }
+            ui.postDelayed(this, 500);
+        }
+    };
 
     /* Settings SDL and the renderer read from the environment when they start.
      * A value the environment already holds is left alone. */
@@ -192,11 +310,29 @@ public class ReiPanActivity extends SDLActivity {
         addContentView(pad, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+
+        statsView = new TextView(this);
+        statsView.setTextColor(0xFFFFFFFF);
+        statsView.setTextSize(12);
+        statsView.setShadowLayer(3f, 1f, 1f, 0xFF000000);
+        statsView.setBackgroundColor(0x66000000);
+        statsView.setPadding(12, 4, 12, 4);
+        statsView.setVisibility(View.GONE);
+        addContentView(statsView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+
+        inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
     }
 
     @Override
     protected void onPause() {
         ui.removeCallbacks(keepFullscreen);
+        ui.removeCallbacks(updateStats);
+        ui.removeCallbacks(hidePad);
+        inputManager.unregisterInputDeviceListener(deviceListener);
+        consuming = false;
         setPaused(true);
         if (pad != null) {
             pad.releaseAll();
@@ -209,6 +345,11 @@ public class ReiPanActivity extends SDLActivity {
         super.onResume();
         ui.removeCallbacks(keepFullscreen);
         ui.post(keepFullscreen);
+        inputManager.registerInputDeviceListener(deviceListener, ui);
+        refreshGamepad();
+        ui.removeCallbacks(updateStats);
+        lastStatsNs = 0;
+        ui.post(updateStats);
         /* The surface comes back a moment after onResume. */
         ui.postDelayed(new Runnable() {
             @Override
@@ -228,16 +369,20 @@ public class ReiPanActivity extends SDLActivity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (pad == null) {
+        if (pad == null || gamepadConnected) {
             return super.dispatchTouchEvent(ev);
         }
         pad.getLocationInWindow(loc);
         int action = ev.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            showPad();
             consuming = pad.hitsControl(ev.getX(0) - loc[0], ev.getY(0) - loc[1]);
         }
         pad.onTouch(ev, loc[0], loc[1]);
         boolean handled = consuming;
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            hidePadLater();
+        }
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             consuming = false;
         }

@@ -77,6 +77,9 @@ void BridgeMenuKeys(int before, int now)
 std::atomic<int> g_buttons{0};
 std::atomic<int> g_axis[4] = {{0}, {0}, {0}, {0}};
 std::atomic<int> g_paused{0};
+std::atomic<int> g_frames{0};
+/* render w, render h, output w, output h, dynamic resolution % */
+std::atomic<int> g_res[5] = {{0}, {0}, {0}, {0}, {100}};
 /* Held for the whole of a frame that touches the swapchain. */
 std::mutex g_render_mutex;
 }
@@ -107,6 +110,34 @@ Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetPaused(
          * swapchain and every later one sees the flag and stays away. */
         g_render_mutex.lock();
         g_render_mutex.unlock();
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeStats(
+    JNIEnv *env, jclass, jintArray out)
+{
+    jint v[6];
+    v[0] = g_frames.load(std::memory_order_relaxed);
+    for (int i = 0; i < 5; i++)
+    {
+        v[i + 1] = g_res[i].load(std::memory_order_relaxed);
+    }
+    env->SetIntArrayRegion(out, 0, 6, v);
+}
+
+void ReiPan_AndroidCountFrame(void)
+{
+    g_frames.fetch_add(1, std::memory_order_relaxed);
+}
+
+void ReiPan_AndroidSetResolution(int render_w, int render_h, int out_w, int out_h,
+                                 int dyn_percent)
+{
+    const int v[5] = {render_w, render_h, out_w, out_h, dyn_percent};
+    for (int i = 0; i < 5; i++)
+    {
+        g_res[i].store(v[i], std::memory_order_relaxed);
     }
 }
 
@@ -220,6 +251,8 @@ int ReiPan_AndroidPaused(void) { return 0; }
 int ReiPan_AndroidRenderEnter(void) { return 1; }
 void ReiPan_AndroidRenderLeave(void) {}
 void ReiPan_AndroidBoostThread(void) {}
+void ReiPan_AndroidCountFrame(void) {}
+void ReiPan_AndroidSetResolution(int, int, int, int, int) {}
 int ReiPan_TouchButtonHeld(int) { return 0; }
 unsigned char ReiPan_TouchStickValue(int) { return 127; }
 }

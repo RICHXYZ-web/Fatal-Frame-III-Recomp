@@ -29,6 +29,11 @@ int ReiPan_AndroidPaused(void);
 int ReiPan_AndroidRenderEnter(void);
 void ReiPan_AndroidRenderLeave(void);
 
+/* Android: figures for the on-screen FPS / resolution line. */
+void ReiPan_AndroidCountFrame(void);
+void ReiPan_AndroidSetResolution(int render_w, int render_h, int out_w, int out_h,
+                                 int dyn_percent);
+
 /* Android: pin the calling thread to the fastest CPU cores. */
 void ReiPan_AndroidBoostThread(void);
 

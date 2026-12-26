@@ -250,7 +250,7 @@ patch(R,
 patch(R,
       "    ReiPan_ProfilerBeginRenderer();\n\n    /* A malformed decoder path must not leave an unpublished vertex tail in\n",
       "    ReiPan_ProfilerBeginRenderer();\n"
-      "#ifdef __ANDROID__\n    ReiPanAdaptResolution();\n#endif\n\n"
+      "#ifdef __ANDROID__\n    ReiPanAdaptResolution();\n    ReiPan_AndroidCountFrame();\n#endif\n\n"
       "    /* A malformed decoder path must not leave an unpublished vertex tail in\n")
 
 # ---- renderer: no frames while the app is in the background; fast cores ------
@@ -723,3 +723,17 @@ void BuildPages()
 patch(O,
       "    g_opt.pages.push_back(CameraPage());\n",
       "    g_opt.pages.push_back(CameraPage());\n    g_opt.pages.push_back(CheatsPage());\n")
+
+
+# ---- FPS / resolution line: hand the sizes to the Java overlay -----------------
+R = "src/reipan/rendering/reipan_renderer.cpp"
+patch(R,
+      "        static Uint32 logged_swapchain_height;\n\n"
+      "        if (render_width != logged_render_width ||\n",
+      "        static Uint32 logged_swapchain_height;\n\n"
+      "#ifdef __ANDROID__\n"
+      "        ReiPan_AndroidSetResolution((int)render_width, (int)render_height,\n"
+      "                                    (int)swapchain_width, (int)swapchain_height,\n"
+      "                                    (int)(g_dyn_res * 100.0f + 0.5f));\n"
+      "#endif\n\n"
+      "        if (render_width != logged_render_width ||\n")
