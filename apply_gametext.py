@@ -254,33 +254,34 @@ std::string Decode(const unsigned char *p, unsigned length)
 // Does this look like the start of message data?  On success: the number of types.
 bool Looks(const unsigned char *top, unsigned *types_out)
 {
-    const unsigned kMaxOffset = 0x400000;  // nothing in the data is further than this
-    const unsigned first      = Read32(top);
-    if (first == 0 || (first & 3) != 0 || first / 4 > 256)
+    /* The header is one offset per message type.  Tables need not follow it in
+     * order or be aligned (this disc's first one is at 0x1fbff), so the header
+     * ends at the lowest table, or at the first word that cannot be an offset. */
+    const unsigned kMaxOffset = 0x400000;
+    unsigned       limit      = 256 * 4;
+    unsigned       types = 0, good = 0;
+    while (types * 4 < limit)
     {
-        return false;
-    }
-    const unsigned types = first / 4;
-    unsigned       seen  = 0;
-    for (unsigned t = 0; t < types; t++)
-    {
-        const unsigned table = Read32(top + t * 4);
-        if (table >= kMaxOffset || (table & 3) != 0)
+        const unsigned table = Read32(top + types * 4);
+        if (table >= kMaxOffset)
         {
-            return false;
+            break;
         }
         if (table != 0)
         {
-            const unsigned message = Read32(top + table);
-            if (message >= kMaxOffset)
+            if (table < limit)
             {
-                return false;
+                limit = table;
             }
-            seen++;
+            if (Read32(top + table) < kMaxOffset)
+            {
+                good++;
+            }
         }
+        types++;
     }
     *types_out = types;
-    return seen > 0;
+    return types >= 4 && good * 4 >= types * 3;
 }
 
 bool DumpData(const unsigned char *top, const char *tag, int language)
@@ -320,13 +321,25 @@ bool DumpData(const unsigned char *top, const char *tag, int language)
             continue;
         }
 
-        // The table ends where its lowest message begins.
-        unsigned limit = 0xffffffffu;
+        // A table ends at the next table, or where a message placed after it begins.
+        unsigned limit = table + 8192 * 4;
+        for (unsigned other = 0; other < types; other++)
+        {
+            const unsigned start = Read32(top + other * 4);
+            if (start > table && start < limit)
+            {
+                limit = start;
+            }
+        }
         unsigned count = 0;
-        while (count < 8192 && table + count * 4 < limit)
+        while (table + count * 4 < limit)
         {
             const unsigned value = Read32(top + table + count * 4);
-            if (value != 0 && value < limit)
+            if (value >= kMaxOffset)
+            {
+                break;
+            }
+            if (value > table && value < limit)
             {
                 limit = value;
             }
