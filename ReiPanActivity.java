@@ -71,14 +71,167 @@ public class ReiPanActivity extends SDLActivity {
         public void run() {
             if (pad != null) {
                 pad.animate().alpha(0f).setDuration(300);
+                gear.animate().alpha(0f).setDuration(300);
             }
         }
     };
 
+    private TextView gear;
+    private android.widget.LinearLayout editor;
+    private TextView editorTitle;
+    private android.widget.SeekBar sizeBar;
+
+    private static final String[] GROUPS = {"D-pad", "Tombol aksi", "Analog kiri",
+            "Analog kanan", "L1", "L2", "R1", "R2", "SELECT", "START", "L3", "R3"};
+    private static final String[] THEMES = {"Kamera Obscura", "Darah", "Arwah", "Klasik"};
+
+    private android.widget.Button button(String s, View.OnClickListener l) {
+        android.widget.Button b = new android.widget.Button(this);
+        b.setText(s);
+        b.setTextSize(12);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private android.widget.SeekBar bar(int max, int value, final Runnable changed) {
+        android.widget.SeekBar b = new android.widget.SeekBar(this);
+        b.setMax(max);
+        b.setProgress(value);
+        b.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar v, int p, boolean fromUser) {
+                if (fromUser) {
+                    changed.run();
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar v) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar v) {
+            }
+        });
+        return b;
+    }
+
+    private TextView caption(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextColor(0xFFE8DFC8);
+        t.setTextSize(12);
+        return t;
+    }
+
+    /* Size slider: 50%..180%, for the picked control or else for all of them. */
+    private void syncSize() {
+        int g = pad.selected;
+        float v = g < 0 ? pad.globalScale : pad.scale[g];
+        sizeBar.setProgress(Math.round(v * 100f) - 50);
+        editorTitle.setText("Ukuran: " + (g < 0 ? "semua tombol" : GROUPS[g])
+                + "  (geser tombol untuk memindahkan)");
+    }
+
+    private void openEditor() {
+        if (editor != null || gamepadConnected) {
+            return;
+        }
+        consuming = false;
+        pad.releaseAll();
+        showPad();
+        pad.editing = true;
+        pad.selected = -1;
+        gear.setVisibility(View.GONE);
+
+        editor = new android.widget.LinearLayout(this);
+        editor.setOrientation(android.widget.LinearLayout.VERTICAL);
+        editor.setBackgroundColor(0xE6140D0B);
+        editor.setPadding(24, 12, 24, 12);
+        editorTitle = caption("");
+        sizeBar = bar(130, 50, new Runnable() {
+            @Override
+            public void run() {
+                float v = (sizeBar.getProgress() + 50) / 100f;
+                if (pad.selected < 0) {
+                    pad.globalScale = v;
+                } else {
+                    pad.scale[pad.selected] = v;
+                }
+                pad.relayout();
+            }
+        });
+        final android.widget.SeekBar alphaBar =
+                bar(85, Math.round(pad.opacity * 100f) - 15, new Runnable() {
+            @Override
+            public void run() {
+                pad.opacity = (((android.widget.SeekBar) editor.getChildAt(3)).getProgress() + 15) / 100f;
+                pad.setAlpha(pad.opacity);
+            }
+        });
+        editor.addView(editorTitle);
+        editor.addView(sizeBar);
+        editor.addView(caption("Opasitas"));
+        editor.addView(alphaBar);
+
+        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+        row.addView(button("Tema: " + THEMES[pad.theme], new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pad.theme = (pad.theme + 1) % THEMES.length;
+                ((android.widget.Button) v).setText("Tema: " + THEMES[pad.theme]);
+                pad.invalidate();
+            }
+        }));
+        row.addView(button("Reset", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pad.reset();
+                alphaBar.setProgress(Math.round(pad.opacity * 100f) - 15);
+                pad.setAlpha(pad.opacity);
+                syncSize();
+            }
+        }));
+        row.addView(button("Selesai", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeEditor();
+            }
+        }));
+        editor.addView(row);
+        pad.onSelect = new Runnable() {
+            @Override
+            public void run() {
+                syncSize();
+            }
+        };
+        addContentView(editor, new FrameLayout.LayoutParams(
+                Math.round(320 * getResources().getDisplayMetrics().density),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        syncSize();
+    }
+
+    private void closeEditor() {
+        if (editor == null) {
+            return;
+        }
+        pad.editing = false;
+        pad.selected = -1;
+        pad.save();
+        ((ViewGroup) editor.getParent()).removeView(editor);
+        editor = null;
+        gear.setVisibility(View.VISIBLE);
+        pad.invalidate();
+        hidePadLater();
+    }
+
     private void showPad() {
         ui.removeCallbacks(hidePad);
         pad.animate().cancel();
-        pad.setAlpha(1f);
+        pad.setAlpha(pad.opacity);
+        gear.animate().cancel();
+        gear.setAlpha(1f);
     }
 
     private void hidePadLater() {
@@ -108,6 +261,10 @@ public class ReiPanActivity extends SDLActivity {
             return;
         }
         gamepadConnected = hasGamepad();
+        if (gamepadConnected) {
+            closeEditor();
+        }
+        gear.setVisibility(gamepadConnected ? View.GONE : View.VISIBLE);
         if (gamepadConnected) {
             ui.removeCallbacks(hidePad);
             consuming = false;
@@ -325,12 +482,31 @@ public class ReiPanActivity extends SDLActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
+        gear = new TextView(this);
+        gear.setText("\u2699");
+        gear.setTextSize(22);
+        gear.setTextColor(0xCCE8DFC8);
+        gear.setPadding(28, 4, 28, 4);
+        gear.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openEditor();
+            }
+        });
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        gp.topMargin = Math.round(24 * getResources().getDisplayMetrics().density);
+        addContentView(gear, gp);
+
         inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
     }
 
     @Override
     protected void onPause() {
         ui.removeCallbacks(keepFullscreen);
+        closeEditor();
         ui.removeCallbacks(updateStats);
         ui.removeCallbacks(hidePad);
         inputManager.unregisterInputDeviceListener(deviceListener);
@@ -371,7 +547,7 @@ public class ReiPanActivity extends SDLActivity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (pad == null || gamepadConnected) {
+        if (pad == null || gamepadConnected || editor != null) {
             return super.dispatchTouchEvent(ev);
         }
         pad.getLocationInWindow(loc);
@@ -411,8 +587,18 @@ public class ReiPanActivity extends SDLActivity {
         private float lsDx, lsDy, rsDx, rsDy;
         private int lsId = -1, rsId = -1;
 
+        private static final int N = 12, CLASSIC = 3;
+        final float[] scale = new float[N];
+        private final float[] offX = new float[N], offY = new float[N];
+        float globalScale, opacity;
+        int theme, selected = -1;
+        boolean editing;
+        Runnable onSelect;
+        private float dragX, dragY;
+
         PadView(Context c) {
             super(c);
+            load();
             line.setStyle(Paint.Style.STROKE);
             fill.setStyle(Paint.Style.FILL);
             text.setTextAlign(Paint.Align.CENTER);
@@ -426,20 +612,129 @@ public class ReiPanActivity extends SDLActivity {
             line.setStrokeWidth(Math.max(2f, 0.006f * u));
             text.setTextSize(0.05f * u);
 
-            dpx = 0.20f * u;  dpy = 0.56f * u;  dpr = 0.16f * u;
-            lsx = 0.62f * u;  lsy = 0.72f * u;  lsr = 0.19f * u;
-            l3x = lsx;        l3y = 0.44f * u;  thr = 0.045f * u;
+            relayout();
+        }
 
-            fbx = w - 0.20f * u; fby = 0.56f * u; fbo = 0.115f * u; fbr = 0.075f * u;
-            rsx = w - 0.62f * u; rsy = 0.72f * u; rsr = 0.19f * u;
-            r3x = rsx;        r3y = 0.44f * u;
+        private float size(int g) {
+            return globalScale * scale[g];
+        }
 
-            rL2.set(0.05f * u, 0.10f * u, 0.31f * u, 0.21f * u);
-            rL1.set(0.05f * u, 0.23f * u, 0.31f * u, 0.34f * u);
-            rR2.set(w - 0.31f * u, 0.10f * u, w - 0.05f * u, 0.21f * u);
-            rR1.set(w - 0.31f * u, 0.23f * u, w - 0.05f * u, 0.34f * u);
-            rSelect.set(w / 2f - 0.27f * u, 0.86f * u, w / 2f - 0.07f * u, 0.94f * u);
-            rStart.set(w / 2f + 0.07f * u, 0.86f * u, w / 2f + 0.27f * u, 0.94f * u);
+        private void place(RectF r, int g, float left, float top, float right, float bottom) {
+            float cx = (left + right) / 2f + offX[g] * u, cy = (top + bottom) / 2f + offY[g] * u;
+            float hw = (right - left) / 2f * size(g), hh = (bottom - top) / 2f * size(g);
+            r.set(cx - hw, cy - hh, cx + hw, cy + hh);
+        }
+
+        void relayout() {
+            dpx = (0.20f + offX[0]) * u;  dpy = (0.56f + offY[0]) * u;  dpr = 0.16f * u * size(0);
+            fbx = w + (offX[1] - 0.20f) * u;  fby = (0.56f + offY[1]) * u;
+            fbo = 0.115f * u * size(1);  fbr = 0.075f * u * size(1);
+            lsx = (0.62f + offX[2]) * u;  lsy = (0.72f + offY[2]) * u;  lsr = 0.19f * u * size(2);
+            rsx = w + (offX[3] - 0.62f) * u;  rsy = (0.72f + offY[3]) * u;  rsr = 0.19f * u * size(3);
+            place(rL1, 4, 0.05f * u, 0.23f * u, 0.31f * u, 0.34f * u);
+            place(rL2, 5, 0.05f * u, 0.10f * u, 0.31f * u, 0.21f * u);
+            place(rR1, 6, w - 0.31f * u, 0.23f * u, w - 0.05f * u, 0.34f * u);
+            place(rR2, 7, w - 0.31f * u, 0.10f * u, w - 0.05f * u, 0.21f * u);
+            place(rSelect, 8, w / 2f - 0.27f * u, 0.86f * u, w / 2f - 0.07f * u, 0.94f * u);
+            place(rStart, 9, w / 2f + 0.07f * u, 0.86f * u, w / 2f + 0.27f * u, 0.94f * u);
+            l3x = (0.62f + offX[10]) * u;  l3y = (0.44f + offY[10]) * u;
+            r3x = w + (offX[11] - 0.62f) * u;  r3y = (0.44f + offY[11]) * u;
+            thr = 0.045f * u * size(10);
+            invalidate();
+        }
+
+        /* L3 and R3 are sized on their own; thr holds L3's radius. */
+        private float r3r() {
+            return 0.045f * u * size(11);
+        }
+
+        private RectF bounds(int g) {
+            RectF[] flat = {rL1, rL2, rR1, rR2, rSelect, rStart};
+            if (g >= 4 && g <= 9) {
+                return new RectF(flat[g - 4]);
+            }
+            float[] x = {dpx, fbx, lsx, rsx}, y = {dpy, fby, lsy, rsy}, r = {dpr, fbo + fbr, lsr, rsr};
+            float cx, cy, cr;
+            if (g < 4) {
+                cx = x[g]; cy = y[g]; cr = r[g];
+            } else {
+                cx = g == 10 ? l3x : r3x; cy = g == 10 ? l3y : r3y; cr = g == 10 ? thr : r3r();
+            }
+            return new RectF(cx - cr, cy - cr, cx + cr, cy + cr);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (!editing) {
+                return false;
+            }
+            float x = ev.getX(), y = ev.getY();
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                /* The smallest control under the finger wins where they overlap. */
+                selected = -1;
+                float best = Float.MAX_VALUE;
+                for (int g = 0; g < N; g++) {
+                    RectF r = bounds(g);
+                    if (r.contains(x, y) && r.width() * r.height() < best) {
+                        best = r.width() * r.height();
+                        selected = g;
+                    }
+                }
+                if (onSelect != null) {
+                    onSelect.run();
+                }
+                invalidate();
+            } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE && selected >= 0) {
+                RectF r = bounds(selected);
+                float nx = Math.max(0f, Math.min(w, r.centerX() + x - dragX));
+                float ny = Math.max(0f, Math.min(h, r.centerY() + y - dragY));
+                offX[selected] += (nx - r.centerX()) / u;
+                offY[selected] += (ny - r.centerY()) / u;
+                relayout();
+            }
+            dragX = x;
+            dragY = y;
+            return true;
+        }
+
+        private android.content.SharedPreferences prefs() {
+            return getContext().getSharedPreferences("pad", Context.MODE_PRIVATE);
+        }
+
+        private void load() {
+            android.content.SharedPreferences p = prefs();
+            globalScale = p.getFloat("size", 1f);
+            opacity = p.getFloat("opacity", 1f);
+            theme = p.getInt("theme", 0);
+            for (int g = 0; g < N; g++) {
+                scale[g] = p.getFloat("s" + g, 1f);
+                offX[g] = p.getFloat("x" + g, 0f);
+                offY[g] = p.getFloat("y" + g, 0f);
+            }
+        }
+
+        void save() {
+            android.content.SharedPreferences.Editor e = prefs().edit();
+            e.putFloat("size", globalScale).putFloat("opacity", opacity).putInt("theme", theme);
+            for (int g = 0; g < N; g++) {
+                e.putFloat("s" + g, scale[g]).putFloat("x" + g, offX[g]).putFloat("y" + g, offY[g]);
+            }
+            e.apply();
+        }
+
+        /* Positions and sizes back to the defaults; the theme stays. */
+        void reset() {
+            globalScale = opacity = 1f;
+            for (int g = 0; g < N; g++) {
+                scale[g] = 1f;
+                offX[g] = offY[g] = 0f;
+            }
+            relayout();
+        }
+
+        @Override
+        public boolean hasOverlappingRendering() {
+            return false;
         }
 
         private static boolean near(float x, float y, float cx, float cy, float r) {
@@ -480,7 +775,7 @@ public class ReiPanActivity extends SDLActivity {
             if (in(rStart, x, y, p)) b |= 1 << START;
             if (in(rSelect, x, y, p)) b |= 1 << SELECT;
             if (near(x, y, l3x, l3y, thr * 1.4f)) b |= 1 << L3;
-            if (near(x, y, r3x, r3y, thr * 1.4f)) b |= 1 << R3;
+            if (near(x, y, r3x, r3y, r3r() * 1.4f)) b |= 1 << R3;
             return b;
         }
 
@@ -584,8 +879,24 @@ public class ReiPanActivity extends SDLActivity {
         /* Theme: a lacquer-black old camera with brass rings, paper talismans
          * (ofuda) for the flat keys, and a red spirit glow under a press.
          * All drawn here; no game artwork. */
-        private static final int LACQUER = 0x140D0B, BRASS = 0xB89A62, BONE = 0xE8DFC8;
-        private static final int PAPER = 0xCDBB90, INK = 0x2A1712, BLOOD = 0xB3201B;
+        /* lacquer, rim, bone, paper, ink, glow: one row per horror theme */
+        private static final int[][] PALETTE = {
+            {0x140D0B, 0xB89A62, 0xE8DFC8, 0xCDBB90, 0x2A1712, 0xB3201B},
+            {0x22060A, 0x9E1B1B, 0xF0D5CE, 0x6E1014, 0xF2DCD2, 0xFF2A20},
+            {0x07131C, 0x8FC6D6, 0xE4F6FA, 0xB7D3DA, 0x0C232D, 0x3FB8E0},
+        };
+        private int LACQUER, BRASS, BONE, PAPER, INK, BLOOD;
+
+        private boolean classic(float cx, float cy, float r, boolean pressed) {
+            if (theme != CLASSIC) {
+                return false;
+            }
+            fill.setColor(a(0xFFFFFF, pressed ? 110 : 18));
+            canvas.drawCircle(cx, cy, r, fill);
+            line.setColor(a(0xFFFFFF, pressed ? 230 : 120));
+            canvas.drawCircle(cx, cy, r, line);
+            return true;
+        }
 
         private Canvas canvas;
 
@@ -612,6 +923,9 @@ public class ReiPanActivity extends SDLActivity {
 
         /* A camera lens seen head on: brass bezel, engraved ticks, dark glass. */
         private void lens(float cx, float cy, float r, boolean pressed, int ticks) {
+            if (classic(cx, cy, r, pressed)) {
+                return;
+            }
             if (pressed) {
                 glow(cx, cy, r * 1.45f);
             }
@@ -639,6 +953,15 @@ public class ReiPanActivity extends SDLActivity {
 
         /* A paper talisman: torn short ends, an inked frame and a red seal. */
         private void label(RectF r, String s, boolean pressed) {
+            text.setTextSize(r.height() * 0.45f);
+            if (theme == CLASSIC) {
+                fill.setColor(a(0xFFFFFF, pressed ? 110 : 18));
+                canvas.drawRoundRect(r, 0.02f * u, 0.02f * u, fill);
+                line.setColor(a(0xFFFFFF, pressed ? 230 : 120));
+                canvas.drawRoundRect(r, 0.02f * u, 0.02f * u, line);
+                word(s, r.centerX(), r.centerY(), a(0xFFFFFF, pressed ? 255 : 170));
+                return;
+            }
             if (pressed) {
                 glow(r.centerX(), r.centerY(), r.width() * 0.75f);
             }
@@ -670,6 +993,11 @@ public class ReiPanActivity extends SDLActivity {
             boolean moved = dx != 0f || dy != 0f;
             lens(cx, cy, r, false, 24);
             float x = cx + dx * r * 0.55f, y = cy + dy * r * 0.55f, k = r * 0.46f;
+            if (theme == CLASSIC) {
+                fill.setColor(a(0xFFFFFF, moved ? 130 : 50));
+                canvas.drawCircle(x, y, k, fill);
+                return;
+            }
             if (moved) {
                 glow(x, y, k * 1.6f);
             }
@@ -690,7 +1018,7 @@ public class ReiPanActivity extends SDLActivity {
 
         private void arrow(float cx, float cy, float dirX, float dirY, boolean pressed) {
             float s = dpr * 0.16f;
-            if (pressed) {
+            if (pressed && theme != CLASSIC) {
                 glow(cx, cy, s * 2.6f);
             }
             path.reset();
@@ -708,6 +1036,10 @@ public class ReiPanActivity extends SDLActivity {
             lens(cx, cy, r, pressed, 12);
             float old = line.getStrokeWidth();
             line.setStrokeWidth(old * 1.8f);
+            if (theme == CLASSIC) {
+                color = kind == TRIANGLE ? 0x4CD964 : kind == CROSS ? 0x5AA0FF
+                        : kind == CIRCLE ? 0xFF5A5A : 0xFF7FC8;
+            }
             line.setColor(a(color, pressed ? 255 : 220));
             float s = r * 0.42f;
             switch (kind) {
@@ -737,6 +1069,13 @@ public class ReiPanActivity extends SDLActivity {
         @Override
         protected void onDraw(Canvas c) {
             canvas = c;
+            int[] p = PALETTE[theme < CLASSIC ? theme : 0];
+            LACQUER = p[0];
+            BRASS = p[1];
+            BONE = theme == CLASSIC ? 0xFFFFFF : p[2];
+            PAPER = p[3];
+            INK = p[4];
+            BLOOD = p[5];
             lens(dpx, dpy, dpr, false, 32);
             float k = dpr * 0.58f;
             arrow(dpx, dpy - k, 0f, -1f, down(UP));
@@ -760,9 +1099,15 @@ public class ReiPanActivity extends SDLActivity {
             label(rStart, "START", down(START));
 
             lens(l3x, l3y, thr, down(L3), 0);
-            lens(r3x, r3y, thr, down(R3), 0);
+            lens(r3x, r3y, r3r(), down(R3), 0);
+            text.setTextSize(thr * 1.1f);
             word("L3", l3x, l3y, a(BONE, 200));
+            text.setTextSize(r3r() * 1.1f);
             word("R3", r3x, r3y, a(BONE, 200));
+            if (editing && selected >= 0) {
+                line.setColor(0xFFFFD54A);
+                canvas.drawRect(bounds(selected), line);
+            }
         }
     }
 }
