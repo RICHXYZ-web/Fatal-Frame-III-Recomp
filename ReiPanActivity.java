@@ -581,59 +581,141 @@ public class ReiPanActivity extends SDLActivity {
             return (buttons & (1 << b)) != 0;
         }
 
-        private void ring(float cx, float cy, float r, boolean pressed) {
-            fill.setColor(0xFFFFFFFF);
-            fill.setAlpha(pressed ? 110 : 18);
-            canvas.drawCircle(cx, cy, r, fill);
-            line.setColor(0xFFFFFFFF);
-            line.setAlpha(pressed ? 230 : 120);
-            canvas.drawCircle(cx, cy, r, line);
-        }
+        /* Theme: a lacquer-black old camera with brass rings, paper talismans
+         * (ofuda) for the flat keys, and a red spirit glow under a press.
+         * All drawn here; no game artwork. */
+        private static final int LACQUER = 0x140D0B, BRASS = 0xB89A62, BONE = 0xE8DFC8;
+        private static final int PAPER = 0xCDBB90, INK = 0x2A1712, BLOOD = 0xB3201B;
 
         private Canvas canvas;
 
-        private void label(RectF r, String s, boolean pressed) {
-            fill.setColor(0xFFFFFFFF);
-            fill.setAlpha(pressed ? 110 : 18);
-            canvas.drawRoundRect(r, 0.02f * u, 0.02f * u, fill);
-            line.setColor(0xFFFFFFFF);
-            line.setAlpha(pressed ? 230 : 120);
-            canvas.drawRoundRect(r, 0.02f * u, 0.02f * u, line);
-            text.setColor(0xFFFFFFFF);
-            text.setAlpha(pressed ? 255 : 170);
-            canvas.drawText(s, r.centerX(), r.centerY() + 0.018f * u, text);
+        private static int a(int rgb, int alpha) {
+            return (alpha << 24) | rgb;
         }
 
+        private void glow(float cx, float cy, float r) {
+            fill.setShader(new android.graphics.RadialGradient(cx, cy, r,
+                    new int[] {a(BLOOD, 230), a(BLOOD, 130), a(BLOOD, 0)},
+                    new float[] {0f, 0.6f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+            fill.setAlpha(255);
+            canvas.drawCircle(cx, cy, r, fill);
+            fill.setShader(null);
+        }
+
+        private void stroke(float cx, float cy, float r, int color, float width) {
+            float old = line.getStrokeWidth();
+            line.setColor(color);
+            line.setStrokeWidth(old * width);
+            canvas.drawCircle(cx, cy, r, line);
+            line.setStrokeWidth(old);
+        }
+
+        /* A camera lens seen head on: brass bezel, engraved ticks, dark glass. */
+        private void lens(float cx, float cy, float r, boolean pressed, int ticks) {
+            if (pressed) {
+                glow(cx, cy, r * 1.45f);
+            }
+            fill.setColor(a(LACQUER, pressed ? 170 : 110));
+            canvas.drawCircle(cx, cy, r, fill);
+            stroke(cx, cy, r, a(BRASS, pressed ? 255 : 190), 1.4f);
+            stroke(cx, cy, r * 0.82f, a(BRASS, 90), 0.6f);
+            line.setColor(a(BRASS, 150));
+            for (int i = 0; i < ticks; i++) {
+                double t = 2 * Math.PI * i / ticks;
+                float x = (float) Math.cos(t), y = (float) Math.sin(t);
+                canvas.drawLine(cx + x * r * 0.86f, cy + y * r * 0.86f,
+                        cx + x * r * 0.95f, cy + y * r * 0.95f, line);
+            }
+        }
+
+        private void word(String s, float cx, float cy, int color) {
+            android.graphics.Typeface old = text.getTypeface();
+            text.setTypeface(android.graphics.Typeface.create(
+                    android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD));
+            text.setColor(color);
+            canvas.drawText(s, cx, cy + text.getTextSize() * 0.35f, text);
+            text.setTypeface(old);
+        }
+
+        /* A paper talisman: torn short ends, an inked frame and a red seal. */
+        private void label(RectF r, String s, boolean pressed) {
+            if (pressed) {
+                glow(r.centerX(), r.centerY(), r.width() * 0.75f);
+            }
+            float n = r.height() * 0.12f;
+            path.reset();
+            path.moveTo(r.left, r.top);
+            path.lineTo(r.right, r.top);
+            path.lineTo(r.right - n, r.top + r.height() * 0.3f);
+            path.lineTo(r.right, r.top + r.height() * 0.55f);
+            path.lineTo(r.right - n * 0.7f, r.top + r.height() * 0.8f);
+            path.lineTo(r.right, r.bottom);
+            path.lineTo(r.left, r.bottom);
+            path.lineTo(r.left + n, r.top + r.height() * 0.7f);
+            path.lineTo(r.left, r.top + r.height() * 0.45f);
+            path.lineTo(r.left + n * 0.8f, r.top + r.height() * 0.2f);
+            path.close();
+            fill.setColor(a(PAPER, pressed ? 240 : 150));
+            canvas.drawPath(path, fill);
+            line.setColor(a(INK, 190));
+            canvas.drawRect(r.left + n * 1.6f, r.top + n, r.right - n * 1.6f,
+                    r.bottom - n, line);
+            fill.setColor(a(BLOOD, 220));
+            canvas.drawCircle(r.right - n * 2.8f, r.bottom - n * 2.2f, n * 0.7f, fill);
+            word(s, r.centerX(), r.centerY(), a(INK, 255));
+        }
+
+        /* The stick cap is an aperture: six blades around a red core. */
         private void stick(float cx, float cy, float r, float dx, float dy) {
-            ring(cx, cy, r, false);
-            fill.setColor(0xFFFFFFFF);
-            fill.setAlpha(dx != 0f || dy != 0f ? 130 : 50);
-            canvas.drawCircle(cx + dx * r * 0.55f, cy + dy * r * 0.55f, r * 0.42f, fill);
+            boolean moved = dx != 0f || dy != 0f;
+            lens(cx, cy, r, false, 24);
+            float x = cx + dx * r * 0.55f, y = cy + dy * r * 0.55f, k = r * 0.46f;
+            if (moved) {
+                glow(x, y, k * 1.6f);
+            }
+            fill.setColor(a(LACQUER, 210));
+            canvas.drawCircle(x, y, k, fill);
+            stroke(x, y, k, a(BRASS, 230), 1.2f);
+            line.setColor(a(BRASS, 170));
+            for (int i = 0; i < 6; i++) {
+                double t = Math.PI * i / 3, t2 = t + Math.PI * 0.62;
+                canvas.drawLine(x + (float) Math.cos(t) * k * 0.38f,
+                        y + (float) Math.sin(t) * k * 0.38f,
+                        x + (float) Math.cos(t2) * k * 0.9f,
+                        y + (float) Math.sin(t2) * k * 0.9f, line);
+            }
+            fill.setColor(a(BLOOD, moved ? 255 : 170));
+            canvas.drawCircle(x, y, k * 0.16f, fill);
         }
 
         private void arrow(float cx, float cy, float dirX, float dirY, boolean pressed) {
             float s = dpr * 0.16f;
+            if (pressed) {
+                glow(cx, cy, s * 2.6f);
+            }
             path.reset();
-            path.moveTo(cx + dirX * s * 1.2f, cy + dirY * s * 1.2f);
+            path.moveTo(cx + dirX * s * 1.4f, cy + dirY * s * 1.4f);
             path.lineTo(cx - dirX * s * 0.8f + dirY * s, cy - dirY * s * 0.8f + dirX * s);
+            path.lineTo(cx - dirX * s * 0.3f, cy - dirY * s * 0.3f);
             path.lineTo(cx - dirX * s * 0.8f - dirY * s, cy - dirY * s * 0.8f - dirX * s);
             path.close();
-            fill.setColor(0xFFFFFFFF);
-            fill.setAlpha(pressed ? 230 : 110);
+            fill.setColor(a(BONE, pressed ? 255 : 170));
             canvas.drawPath(path, fill);
         }
 
+        /* PlayStation shapes keep their hues, faded like old pigment. */
         private void symbol(int kind, float cx, float cy, float r, int color, boolean pressed) {
-            ring(cx, cy, r, pressed);
-            line.setColor(color);
-            line.setAlpha(pressed ? 255 : 210);
-            float s = r * 0.5f;
+            lens(cx, cy, r, pressed, 12);
+            float old = line.getStrokeWidth();
+            line.setStrokeWidth(old * 1.8f);
+            line.setColor(a(color, pressed ? 255 : 220));
+            float s = r * 0.42f;
             switch (kind) {
                 case TRIANGLE:
                     path.reset();
-                    path.moveTo(cx, cy - s);
-                    path.lineTo(cx + s, cy + s * 0.8f);
-                    path.lineTo(cx - s, cy + s * 0.8f);
+                    path.moveTo(cx, cy - s * 1.1f);
+                    path.lineTo(cx + s, cy + s * 0.7f);
+                    path.lineTo(cx - s, cy + s * 0.7f);
                     path.close();
                     canvas.drawPath(path, line);
                     break;
@@ -649,22 +731,23 @@ public class ReiPanActivity extends SDLActivity {
                     canvas.drawRect(rect, line);
                     break;
             }
+            line.setStrokeWidth(old);
         }
 
         @Override
         protected void onDraw(Canvas c) {
             canvas = c;
-            ring(dpx, dpy, dpr, false);
-            float k = dpr * 0.62f;
+            lens(dpx, dpy, dpr, false, 32);
+            float k = dpr * 0.58f;
             arrow(dpx, dpy - k, 0f, -1f, down(UP));
             arrow(dpx, dpy + k, 0f, 1f, down(DOWN));
             arrow(dpx - k, dpy, -1f, 0f, down(LEFT));
             arrow(dpx + k, dpy, 1f, 0f, down(RIGHT));
 
-            symbol(TRIANGLE, fbx, fby - fbo, fbr, 0xFF4CD964, down(TRIANGLE));
-            symbol(CROSS, fbx, fby + fbo, fbr, 0xFF5AA0FF, down(CROSS));
-            symbol(SQUARE, fbx - fbo, fby, fbr, 0xFFFF7FC8, down(SQUARE));
-            symbol(CIRCLE, fbx + fbo, fby, fbr, 0xFFFF5A5A, down(CIRCLE));
+            symbol(TRIANGLE, fbx, fby - fbo, fbr, 0x8FB89A, down(TRIANGLE));
+            symbol(CROSS, fbx, fby + fbo, fbr, 0x8AA6C8, down(CROSS));
+            symbol(SQUARE, fbx - fbo, fby, fbr, 0xC79AAE, down(SQUARE));
+            symbol(CIRCLE, fbx + fbo, fby, fbr, 0xD4574C, down(CIRCLE));
 
             stick(lsx, lsy, lsr, lsDx, lsDy);
             stick(rsx, rsy, rsr, rsDx, rsDy);
@@ -676,12 +759,10 @@ public class ReiPanActivity extends SDLActivity {
             label(rSelect, "SELECT", down(SELECT));
             label(rStart, "START", down(START));
 
-            ring(l3x, l3y, thr, down(L3));
-            ring(r3x, r3y, thr, down(R3));
-            text.setColor(0xFFFFFFFF);
-            text.setAlpha(150);
-            canvas.drawText("L3", l3x, l3y + 0.016f * u, text);
-            canvas.drawText("R3", r3x, r3y + 0.016f * u, text);
+            lens(l3x, l3y, thr, down(L3), 0);
+            lens(r3x, r3y, thr, down(R3), 0);
+            word("L3", l3x, l3y, a(BONE, 200));
+            word("R3", r3x, r3y, a(BONE, 200));
         }
     }
 }
