@@ -33,8 +33,6 @@ void ReiPan_AndroidRenderLeave(void);
 void ReiPan_AndroidCountFrame(void);
 /* 1 once after the settings menu rewrote reipan.ini. */
 int ReiPan_AndroidTakeReload(void);
-/* 0 when the player switched the heavy effects off. */
-int ReiPan_AndroidEffectsOn(void);
 void ReiPan_AndroidSetResolution(int render_w, int render_h, int out_w, int out_h,
                                  int dyn_percent);
 

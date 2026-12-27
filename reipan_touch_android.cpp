@@ -79,7 +79,6 @@ std::atomic<int> g_axis[4] = {{0}, {0}, {0}, {0}};
 std::atomic<int> g_paused{0};
 std::atomic<int> g_frames{0};
 std::atomic<bool> g_reload{false};
-std::atomic<bool> g_effects{true};
 /* render w, render h, output w, output h, dynamic resolution % */
 std::atomic<int> g_res[5] = {{0}, {0}, {0}, {0}, {100}};
 /* Held for the whole of a frame that touches the swapchain. */
@@ -132,17 +131,6 @@ JNIEXPORT void JNICALL
 Java_org_reipan_fatalframe3_ReiPanActivity_nativeReloadConfig(JNIEnv *, jclass)
 {
     g_reload.store(true);
-}
-
-JNIEXPORT void JNICALL
-Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetEffects(JNIEnv *, jclass, jboolean on)
-{
-    g_effects.store(on != 0);
-}
-
-int ReiPan_AndroidEffectsOn(void)
-{
-    return g_effects.load() ? 1 : 0;
 }
 
 int ReiPan_AndroidTakeReload(void)
@@ -277,7 +265,6 @@ void ReiPan_AndroidRenderLeave(void) {}
 void ReiPan_AndroidBoostThread(void) {}
 void ReiPan_AndroidCountFrame(void) {}
 int ReiPan_AndroidTakeReload(void) { return 0; }
-int ReiPan_AndroidEffectsOn(void) { return 1; }
 void ReiPan_AndroidSetResolution(int, int, int, int, int) {}
 int ReiPan_TouchButtonHeld(int) { return 0; }
 unsigned char ReiPan_TouchStickValue(int) { return 127; }
