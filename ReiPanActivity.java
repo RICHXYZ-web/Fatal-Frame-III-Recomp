@@ -226,6 +226,232 @@ public class ReiPanActivity extends SDLActivity {
         hidePadLater();
     }
 
+    /* ---- settings menu behind the gear ---- */
+    private static native void nativeReloadConfig();
+
+    /* True when the game started before it could read its folder. */
+    private boolean startedWithoutAccess;
+
+    private android.widget.LinearLayout menu, rows;
+
+    private static final String OFF_ON = "0=Mati|1=Nyala";
+    private static final String[] TABS = {"Overlay", "Tombol", "Tampilan", "Grafis",
+            "Kontrol", "Kamera", "Lainnya"};
+    /* {tab, "section.key" in reipan.ini (or ui.* for our own), label, choices} */
+    private static final String[][] OPTIONS = {
+        {"0", "ui.fps", "Overlay FPS", "1=Nyala|0=Mati"},
+        {"0", "ui.minimal", "Isi overlay", "0=Lengkap|1=Hanya FPS"},
+        {"0", "ui.corner", "Letak overlay", "0=Tengah atas|1=Kanan atas|2=Kiri atas"},
+        {"2", "render.mode", "Mode resolusi", "native=Native PS2|match_window=Ikut layar|window_scale=Skala layar"},
+        {"2", "render.scale", "Skala resolusi", "1.0000=1x|1.2500=1.25x|1.5000=1.5x|2.0000=2x"},
+        {"2", "grade.brightness", "Kecerahan", "1.000=1.0|1.250=1.25|1.500=1.5|1.750=1.75"},
+        {"2", "grade.contrast", "Kontras", "0.900=0.9|1.000=1.0|1.100=1.1"},
+        {"3", "render.msaa", "Anti-aliasing", "1=Mati|2=2x|4=4x"},
+        {"3", "render.anisotropy", "Anisotropic", "1=Mati|4=4x|8=8x|16=16x"},
+        {"3", "render.smooth_2d", "Haluskan 2D", OFF_ON},
+        {"3", "render.hd_fonts", "Font HD", OFF_ON},
+        {"3", "smoothing.interpolate_motion", "Gerakan halus", OFF_ON},
+        {"4", "gyro.look", "Bidik dengan gyro", OFF_ON},
+        {"4", "gyro.sensitivity", "Sensitivitas gyro", "0.750=Rendah|1.500=Sedang|2.500=Tinggi"},
+        {"4", "gyro.invert_x", "Balik gyro X", OFF_ON},
+        {"4", "gyro.invert_y", "Balik gyro Y", OFF_ON},
+        {"4", "rumble.strength", "Getaran", "0.000=Mati|0.500=50%|1.000=100%"},
+        {"5", "over_shoulder_camera.enabled", "Kamera bahu", OFF_ON},
+        {"5", "over_shoulder_camera.left_shoulder", "Sisi bahu", "0=Kanan|1=Kiri"},
+        {"5", "over_shoulder_camera.auto_follow", "Ikuti otomatis", OFF_ON},
+        {"5", "over_shoulder_camera.invert_y", "Balik sumbu Y", OFF_ON},
+        {"5", "over_shoulder_camera.sensitivity", "Sensitivitas", "0.50=0.5x|1.00=1x|1.50=1.5x|2.00=2x"},
+        {"5", "over_shoulder_camera.fov", "Sudut pandang", "50.0=50|60.0=60|70.0=70|80.0=80"},
+    };
+
+    private android.content.SharedPreferences uiPrefs() {
+        return getSharedPreferences("ui", Context.MODE_PRIVATE);
+    }
+
+    /* Changes wait here until the next start, so the running game cannot
+     * write its old values back over them. */
+    private android.content.SharedPreferences pendingPrefs() {
+        return getSharedPreferences("ini", Context.MODE_PRIVATE);
+    }
+
+    private static java.io.File iniFile() {
+        return new java.io.File(android.os.Environment.getExternalStorageDirectory(),
+                "FatalFrame3/reipan.ini");
+    }
+
+    /* Reads reipan.ini into `values`; lines with a pending change are replaced. */
+    private static String readIni(java.util.Map<String, String> values,
+                                  java.util.Map<String, ?> changes) throws java.io.IOException {
+        StringBuilder out = new StringBuilder();
+        String section = "";
+        for (String line : java.nio.file.Files.readAllLines(iniFile().toPath())) {
+            String t = line.trim();
+            int eq = t.indexOf('=');
+            if (t.startsWith("[")) {
+                section = t.replace("[", "").replace("]", "");
+            } else if (eq > 0 && !t.startsWith(";")) {
+                String key = section + "." + t.substring(0, eq).trim();
+                values.put(key, t.substring(eq + 1).trim());
+                if (changes.containsKey(key)) {
+                    line = t.substring(0, eq).trim() + " = " + changes.get(key);
+                }
+            }
+            out.append(line).append('\n');
+        }
+        return out.toString();
+    }
+
+    private void applyPending() {
+        java.util.Map<String, ?> changes = pendingPrefs().getAll();
+        if (changes.isEmpty() || android.os.Build.VERSION.SDK_INT < 26) {
+            return;
+        }
+        try {
+            String text = readIni(new java.util.HashMap<String, String>(), changes);
+            java.nio.file.Files.write(iniFile().toPath(), text.getBytes("UTF-8"));
+            pendingPrefs().edit().clear().apply();
+        } catch (java.io.IOException e) {
+            android.util.Log.w("ReiPan", "settings not applied: " + e);
+        }
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private void openMenu() {
+        if (menu != null || editor != null) {
+            return;
+        }
+        consuming = false;
+        pad.releaseAll();
+        showPad();
+        menu = new android.widget.LinearLayout(this);
+        menu.setBackgroundColor(0xF2140D0B);
+        menu.setPadding(dp(8), dp(8), dp(8), dp(8));
+        menu.setClickable(true);
+
+        android.widget.LinearLayout side = new android.widget.LinearLayout(this);
+        side.setOrientation(android.widget.LinearLayout.VERTICAL);
+        for (int i = 0; i < TABS.length; i++) {
+            final int tab = i;
+            side.addView(button(TABS[i], new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showTab(tab);
+                }
+            }));
+        }
+        side.addView(button("Tutup", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeMenu();
+            }
+        }));
+        android.widget.ScrollView left = new android.widget.ScrollView(this);
+        left.addView(side);
+        menu.addView(left, new android.widget.LinearLayout.LayoutParams(dp(120), -1));
+
+        rows = new android.widget.LinearLayout(this);
+        rows.setOrientation(android.widget.LinearLayout.VERTICAL);
+        rows.setPadding(dp(16), 0, dp(8), 0);
+        android.widget.ScrollView right = new android.widget.ScrollView(this);
+        right.addView(rows);
+        menu.addView(right, new android.widget.LinearLayout.LayoutParams(0, -1, 1f));
+
+        addContentView(menu, new FrameLayout.LayoutParams(dp(520), -1, Gravity.CENTER));
+        showTab(0);
+    }
+
+    private void showTab(int tab) {
+        rows.removeAllViews();
+        TextView head = caption(TABS[tab]);
+        head.setTextSize(18);
+        rows.addView(head);
+        if (tab >= 2 && tab <= 5) {
+            rows.addView(caption("Langsung diterapkan."));
+        }
+        if (tab == 1) {
+            rows.addView(button("Atur letak, ukuran, opasitas, tema", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    closeMenu();
+                    openEditor();
+                }
+            }));
+        } else if (tab == 6) {
+            rows.addView(caption("Pengaturan game, audio, dan cheat tidak tersimpan di "
+                    + "reipan.ini, jadi tetap diatur dari menu bawaan game."));
+        }
+        java.util.Map<String, String> current = new java.util.HashMap<String, String>();
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                readIni(current, new java.util.HashMap<String, String>());
+            }
+        } catch (java.io.IOException ignored) {
+            /* no file yet: every row shows "-" */
+        }
+        for (final String[] o : OPTIONS) {
+            if (Integer.parseInt(o[0]) != tab) {
+                continue;
+            }
+            final android.content.SharedPreferences store =
+                    o[1].startsWith("ui.") ? uiPrefs() : pendingPrefs();
+            final String[] choices = o[3].split("\\|");
+            String now = store.getString(o[1], o[1].startsWith("ui.")
+                    ? choices[0].split("=")[0] : current.get(o[1]));
+            final int[] at = {-1};
+            for (int i = 0; i < choices.length; i++) {
+                if (choices[i].split("=")[0].equals(now)) {
+                    at[0] = i;
+                }
+            }
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(caption(o[2]), new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
+            android.widget.Button value = button(
+                    at[0] >= 0 ? choices[at[0]].split("=")[1] : now == null ? "-" : now,
+                    new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    at[0] = (at[0] + 1) % choices.length;
+                    String[] c = choices[at[0]].split("=");
+                    store.edit().putString(o[1], c[0]).apply();
+                    ((android.widget.Button) v).setText(c[1]);
+                    placeStats();
+                    if (!o[1].startsWith("ui.")) {
+                        applyPending();
+                        try {
+                            nativeReloadConfig();
+                        } catch (UnsatisfiedLinkError ignored) {
+                            /* read at the next start instead */
+                        }
+                    }
+                }
+            });
+            row.addView(value, new android.widget.LinearLayout.LayoutParams(dp(150), -2));
+            rows.addView(row);
+        }
+    }
+
+    private void closeMenu() {
+        if (menu != null) {
+            ((ViewGroup) menu.getParent()).removeView(menu);
+            menu = null;
+            hidePadLater();
+        }
+    }
+
+    private void placeStats() {
+        int corner = Integer.parseInt(uiPrefs().getString("ui.corner", "0"));
+        int side = corner == 1 ? Gravity.RIGHT : corner == 2 ? Gravity.LEFT
+                : Gravity.CENTER_HORIZONTAL;
+        statsView.setLayoutParams(new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | side));
+        if ("0".equals(uiPrefs().getString("ui.fps", "1"))) {
+            statsView.setVisibility(View.GONE);
+        }
+    }
+
     private void showPad() {
         ui.removeCallbacks(hidePad);
         pad.animate().cancel();
@@ -263,8 +489,8 @@ public class ReiPanActivity extends SDLActivity {
         gamepadConnected = hasGamepad();
         if (gamepadConnected) {
             closeEditor();
+            gear.setAlpha(0.6f);
         }
-        gear.setVisibility(gamepadConnected ? View.GONE : View.VISIBLE);
         if (gamepadConnected) {
             ui.removeCallbacks(hidePad);
             consuming = false;
@@ -306,10 +532,12 @@ public class ReiPanActivity extends SDLActivity {
                 long now = SystemClock.elapsedRealtimeNanos();
                 if (lastStatsNs != 0 && stats[1] > 0) {
                     double fps = (stats[0] - lastFrames) * 1e9 / (now - lastStatsNs);
-                    statsView.setText(String.format(Locale.US,
-                            "%.0f FPS  |  %dx%d (%d%%)  >  %dx%d",
+                    boolean minimal = "1".equals(uiPrefs().getString("ui.minimal", "0"));
+                    statsView.setText(minimal ? String.format(Locale.US, "%.0f FPS", fps)
+                            : String.format(Locale.US, "%.0f FPS  |  %dx%d (%d%%)  >  %dx%d",
                             fps, stats[1], stats[2], stats[5], stats[3], stats[4]));
-                    statsView.setVisibility(View.VISIBLE);
+                    statsView.setVisibility("0".equals(uiPrefs().getString("ui.fps", "1"))
+                            ? View.GONE : View.VISIBLE);
                 }
                 lastFrames = stats[0];
                 lastStatsNs = now;
@@ -438,7 +666,7 @@ public class ReiPanActivity extends SDLActivity {
         }
         prefs.edit().putBoolean("asked_all_files", true).apply();
         Toast.makeText(this,
-                "Aktifkan \"Izinkan akses ke semua file\", lalu buka game lagi.",
+                "Aktifkan \"Izinkan akses ke semua file\", lalu kembali ke game.",
                 Toast.LENGTH_LONG).show();
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
@@ -454,6 +682,9 @@ public class ReiPanActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        startedWithoutAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                && !Environment.isExternalStorageManager();
+        applyPending();
         applyDisplayMode();
         /* Game messages in reipan.log too, to trace the black event scene. */
         envDefault("REIPAN_LOG_ROM", "1");
@@ -490,7 +721,7 @@ public class ReiPanActivity extends SDLActivity {
         gear.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                openEditor();
+                openMenu();
             }
         });
         FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(
@@ -499,6 +730,7 @@ public class ReiPanActivity extends SDLActivity {
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         gp.topMargin = Math.round(24 * getResources().getDisplayMetrics().density);
         addContentView(gear, gp);
+        placeStats();
 
         inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
     }
@@ -507,6 +739,7 @@ public class ReiPanActivity extends SDLActivity {
     protected void onPause() {
         ui.removeCallbacks(keepFullscreen);
         closeEditor();
+        closeMenu();
         ui.removeCallbacks(updateStats);
         ui.removeCallbacks(hidePad);
         inputManager.unregisterInputDeviceListener(deviceListener);
@@ -523,6 +756,14 @@ public class ReiPanActivity extends SDLActivity {
         super.onResume();
         ui.removeCallbacks(keepFullscreen);
         ui.post(keepFullscreen);
+        /* Back from the permission page: the log, settings and saves were
+         * looked for without access, so start over by ourselves. */
+        if (startedWithoutAccess && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                && Environment.isExternalStorageManager()) {
+            startActivity(Intent.makeRestartActivityTask(getPackageManager()
+                    .getLaunchIntentForPackage(getPackageName()).getComponent()));
+            Runtime.getRuntime().exit(0);
+        }
         inputManager.registerInputDeviceListener(deviceListener, ui);
         refreshGamepad();
         ui.removeCallbacks(updateStats);
@@ -547,7 +788,7 @@ public class ReiPanActivity extends SDLActivity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (pad == null || gamepadConnected || editor != null) {
+        if (pad == null || gamepadConnected || editor != null || menu != null) {
             return super.dispatchTouchEvent(ev);
         }
         pad.getLocationInWindow(loc);

@@ -251,7 +251,7 @@ patch(R,
 patch(R,
       "    ReiPan_ProfilerBeginRenderer();\n\n    /* A malformed decoder path must not leave an unpublished vertex tail in\n",
       "    ReiPan_ProfilerBeginRenderer();\n"
-      "#ifdef __ANDROID__\n    ReiPanAdaptResolution();\n    ReiPan_AndroidCountFrame();\n#endif\n\n"
+      "#ifdef __ANDROID__\n    ReiPanAdaptResolution();\n    ReiPan_AndroidCountFrame();\n    if (ReiPan_AndroidTakeReload())\n        ReiPan_ConfigReload();\n#endif\n\n"
       "    /* A malformed decoder path must not leave an unpublished vertex tail in\n")
 
 # ---- renderer: no frames while the app is in the background; fast cores ------
@@ -869,3 +869,11 @@ patch(T,
       "        if (StreamAutoIsAllStop() != 0 || story_movie_main_wait >= 150)\n        {\n"
       "            SDL_Log(\"ReiPan movie: scene %d starts after %d frames\",\n"
       "                    MovieReqGetSceneNo(), story_movie_main_wait);\n")
+
+
+# ---- live settings: read reipan.ini again and apply it, on the game thread --------
+patch("src/reipan/reipan_config.h", "void ReiPan_ConfigLoad(void);\n",
+      "void ReiPan_ConfigLoad(void);\n/* Parse the file again and apply it. */\nvoid ReiPan_ConfigReload(void);\n")
+patch("src/reipan/reipan_config.cpp", "void ReiPan_ConfigApply(void)\n{\n",
+      "void ReiPan_ConfigReload(void)\n{\n    ConfigLoadOnce();\n    ReiPan_ConfigApply();\n}\n\n"
+      "void ReiPan_ConfigApply(void)\n{\n")
