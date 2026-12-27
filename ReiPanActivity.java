@@ -298,6 +298,8 @@ public class ReiPanActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         applyDisplayMode();
+        /* Game messages in reipan.log too, to trace the black event scene. */
+        envDefault("REIPAN_LOG_ROM", "1");
         super.onCreate(savedInstanceState);
         hideSystemUi();
         askForAllFilesAccess();
