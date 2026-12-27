@@ -846,3 +846,26 @@ patch("cmake/rmlui.cmake",
     endforeach()
     file(DOWNLOAD "${REIPAN_UI_FONT_URL}/${font_remote}"
 ''')
+
+
+# ---- story movie: never wait for ever on a sound stream ----------------------------
+# Scene 0080 ends, scene 0081 is a PSS movie, and phase 90 holds a black screen
+# until every stream slot is free.  One that never frees would hang it there.
+T = "src/graphics/movie/story_movie.c"
+patch(T, '#include "system/os/system.h"',
+      '#include <SDL3/SDL_log.h>\n#include "system/os/system.h"')
+patch(T,
+      "    story_movie_main_wait = 0;\n    return 1;\n}\n",
+      "    story_movie_main_wait = 0;\n"
+      "    SDL_Log(\"ReiPan movie: scene %d waiting for sound streams\", MovieReqGetSceneNo());\n"
+      "    return 1;\n}\n")
+patch(T,
+      "        if (StreamAutoIsAllStop() != 0)\n        {\n",
+      "        if (story_movie_main_wait == 90)\n        {\n"
+      "            for (int i = 0; i < 2; i++)\n"
+      "                if (SndStreamIsUse(i))\n"
+      "                    SDL_Log(\"ReiPan movie: stream slot %d still busy, forcing stop\", i);\n"
+      "            StreamAutoAllStop();\n            SndStreamAllStop();\n        }\n"
+      "        if (StreamAutoIsAllStop() != 0 || story_movie_main_wait >= 150)\n        {\n"
+      "            SDL_Log(\"ReiPan movie: scene %d starts after %d frames\",\n"
+      "                    MovieReqGetSceneNo(), story_movie_main_wait);\n")
