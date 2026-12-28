@@ -42,10 +42,6 @@ public class ReiPanActivity extends SDLActivity {
     static final int L1 = 8, L2 = 9, R1 = 10, R2 = 11;
     static final int START = 12, SELECT = 13, L3 = 14, R3 = 15;
 
-    /* Isi nama pembuat di antara tanda kutip. Kosong = tidak ditampilkan. */
-    private static final String CREATOR = "AR";
-    private static final String CREDIT = "Port Android oleh " + CREATOR;
-
     public static native void nativeTouchPad(int buttons, int lx, int ly, int rx, int ry);
     /* The renderer stops presenting while the app is in the background: the
      * window's surface is gone then and the GPU swapchain must not be touched. */
@@ -352,6 +348,7 @@ public class ReiPanActivity extends SDLActivity {
                 closeMenu();
             }
         }));
+        side.addView(caption("Mod oleh AR"));
         android.widget.ScrollView left = new android.widget.ScrollView(this);
         left.addView(side);
         menu.addView(left, new android.widget.LinearLayout.LayoutParams(dp(120), -1));
@@ -386,9 +383,6 @@ public class ReiPanActivity extends SDLActivity {
         } else if (tab == 6) {
             rows.addView(caption("Pengaturan game, audio, dan cheat tidak tersimpan di "
                     + "reipan.ini, jadi tetap diatur dari menu bawaan game."));
-            if (!CREATOR.isEmpty()) {
-                rows.addView(caption(CREDIT));
-            }
         }
         java.util.Map<String, String> current = new java.util.HashMap<String, String>();
         try {
@@ -736,9 +730,19 @@ public class ReiPanActivity extends SDLActivity {
         gp.topMargin = Math.round(24 * getResources().getDisplayMetrics().density);
         addContentView(gear, gp);
         placeStats();
-        if (!CREATOR.isEmpty() && savedInstanceState == null) {
-            Toast.makeText(this, CREDIT, Toast.LENGTH_LONG).show();
-        }
+
+        /* Credit for the translation and the Android changes, shown at start. */
+        final TextView credit = caption("Terjemahan & modifikasi Android oleh AR");
+        credit.setTextSize(16);
+        credit.setBackgroundColor(0xCC140D0B);
+        credit.setPadding(dp(16), dp(8), dp(16), dp(8));
+        addContentView(credit, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                credit.setVisibility(View.GONE);
+            }
+        }, 4000);
 
         inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
     }

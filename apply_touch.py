@@ -906,3 +906,32 @@ patch("src/reipan/rendering/reipan_renderer.cpp",
       "        }\n"
       "    }\n"
       "#endif\n")
+
+
+# ---- late frames must not wait for one more vblank -------------------------------
+# WaitVBlank always sleeps until the NEXT vblank, so a 34 ms tick lasts 50 ms and
+# 30 fps falls straight to 20.  A tick that is already late now goes on at once.
+Y = "src/system/os/system.c"
+s = open(Y, encoding="utf-8").read()
+if "reipan_released" not in s:
+    start = s.index("\nvoid WaitVBlank(void)")
+    end = s.index("ReiPan_ProfilerRecordVblankPacing(", start)
+    body = s[start:end]
+    a = body.index("    if (remain > 0)")
+    b = body.rindex("    WaitSema(vblank_sema);\n") + len("    WaitSema(vblank_sema);\n")
+    body = (body[:a]
+            + "#ifdef __ANDROID__\n"
+              "    static Uint64 reipan_released;\n"
+              "    const int late = reipan_released != 0 &&\n"
+              "        SDL_GetTicksNS() - reipan_released >=\n"
+              "            (Uint64)target * 16666667ull - 500000ull;\n"
+              "    if (!late)\n"
+              "#endif\n    {\n"
+            + body[a:b]
+            + "    }\n#ifdef __ANDROID__\n    reipan_released = SDL_GetTicksNS();\n#endif\n"
+            + body[b:])
+    s = s[:start] + body + s[end:]
+    at = s.index("#include")
+    s = s[:at] + "#include <SDL3/SDL_timer.h>\n" + s[at:]
+    open(Y, "w", encoding="utf-8").write(s)
+    print("patched:", Y)
