@@ -343,6 +343,7 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#org.libsdl.app.SDLActivity#org.reipan.fatalframe3.ReiPanActivity#' $M
           grep -q 'android:theme=' $M || sed -i 's#android:exported="true"#android:exported="true"\n            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"#' $M
+          python3 apply_icon.py
           grep -n "ReiPanActivity\|theme" $M
 
       - name: Remove unused SDL gradle wrapper
