@@ -118,6 +118,11 @@ jobs:
           test -f apply_gametext.py || { echo "apply_gametext.py tidak ada di root repo"; exit 1; }
           python3 apply_gametext.py
 
+      - name: Performance (frame skip, fixed resolution)
+        run: |
+          test -f apply_perf.py || { echo "apply_perf.py tidak ada di root repo"; exit 1; }
+          python3 apply_perf.py
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
