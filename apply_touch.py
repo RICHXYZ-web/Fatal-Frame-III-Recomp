@@ -878,3 +878,31 @@ patch("src/reipan/reipan_config.cpp", "void ReiPan_ConfigApply(void)\n{\n",
       "void ReiPan_ConfigReload(void)\n{\n    ConfigLoadOnce();\n    ReiPan_ConfigApply();\n}\n\n"
       "void ReiPan_ConfigApply(void)\n{\n")
 
+
+
+# ---- slow-frame breakdown in reipan.log: where do the milliseconds go? -----------
+patch("src/reipan/rendering/reipan_renderer.cpp",
+      "    stats.mesh_cache_upload_deferred = g_mesh_cache_upload_deferred;\n",
+      "    stats.mesh_cache_upload_deferred = g_mesh_cache_upload_deferred;\n"
+      "#ifdef __ANDROID__\n"
+      "    {\n"
+      "        static int seconds = 4;\n"
+      "        if (stats.game_fps < 27.0 && ++seconds >= 5)\n"
+      "        {\n"
+      "            const ReiPanProfilerStats &p = stats.profiler;\n"
+      "            seconds = 0;\n"
+      "            SDL_Log(\"ReiPan slow: %.1f fps | frame %.1f work %.1f game %.1f ms\",\n"
+      "                    stats.game_fps, p.frame_ms, p.workload_ms, p.game_cpu_ms);\n"
+      "            SDL_Log(\"ReiPan slow: mesh %.1f light %.1f skin %.1f billboard %.1f sgd %.1f ms\",\n"
+      "                    p.mesh_cpu_ms, p.mesh_lighting_ms, p.mesh_skinning_ms,\n"
+      "                    p.billboard_cpu_ms, p.sgd_cpu_ms);\n"
+      "            SDL_Log(\"ReiPan slow: record %.1f upload %.1f submit %.1f acquire %.1f gpuwait %.1f vblank %.1f ms\",\n"
+      "                    p.renderer_record_ms, p.renderer_upload_ms, p.renderer_submit_ms,\n"
+      "                    p.renderer_acquire_ms, p.gpu_idle_wait_ms, p.vblank_wait_ms);\n"
+      "            SDL_Log(\"ReiPan slow: draws %u verts %u tris %u cache miss %u\",\n"
+      "                    (unsigned)stats.draw_count, (unsigned)stats.vertex_count,\n"
+      "                    (unsigned)stats.mesh_triangles_submitted,\n"
+      "                    (unsigned)stats.mesh_cache_misses);\n"
+      "        }\n"
+      "    }\n"
+      "#endif\n")
