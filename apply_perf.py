@@ -6,7 +6,8 @@ player picked.  Run from the repo root, after apply_touch.py:
     python3 apply_perf.py
 
  1. No more dynamic resolution.  The pixel count stays whatever Options says.
- 2. Frame skip.  The renderer already records a "logical frame" (one game tick)
+ 2. Frame skip, OFF (kFrameSkip): on the phone it made the picture stutter
+    without bringing the game back to 30.  The renderer already records a "logical frame" (one game tick)
     and only does the GPU work when a present is due (that is how the
     "presentation interval" option works).  When a tick comes in late -- longer
     than 42 ms against the 33.3 ms of a 30 fps game -- the next frame's present
@@ -58,7 +59,7 @@ frameskip = r"""#ifdef __ANDROID__
  * the following tick starts sooner and the game catches up instead of running
  * in slow motion.  Never two in a row, so the picture never freezes.
  */
-constexpr bool  kFrameSkip  = true;
+constexpr bool  kFrameSkip  = false;
 constexpr float kLateTickMs = 42.0f;
 
 Uint64 g_fs_last_ns      = 0;
