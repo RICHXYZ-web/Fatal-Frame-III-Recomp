@@ -86,8 +86,39 @@ const std::unordered_map<std::string, std::string> &ReiPanHdIndex()
         else
             index.emplace(key, it->path().string());
     }
-    SDL_Log("ReiPan hd: %d files indexed", (int)index.size());
+    SDL_Log("ReiPan hd: %d files indexed (alpha fix)", (int)index.size());
     return index;
+}
+
+/* ASTC -> RGBA8.  The pack keeps PS2 alpha (128 is opaque); the renderer wants
+ * 255, as AdjustPS2Alpha() gives every other texture, so alpha is doubled. */
+bool ReiPanHdDecode(const unsigned char *src, size_t len, uint32_t block,
+                    uint32_t width, uint32_t height, unsigned char *out)
+{
+    static astcenc_context *contexts[9]; /* by block size; main thread only */
+    astcenc_context *&ctx = contexts[block];
+    if (ctx == nullptr)
+    {
+        astcenc_config config{};
+        if (astcenc_config_init(ASTCENC_PRF_LDR, block, block, 1,
+                                ASTCENC_PRE_FASTEST,
+                                ASTCENC_FLG_DECOMPRESS_ONLY,
+                                &config) != ASTCENC_SUCCESS ||
+            astcenc_context_alloc(&config, 1, &ctx) != ASTCENC_SUCCESS)
+            return false;
+    }
+    void *slice = out;
+    astcenc_image image{width, height, 1, ASTCENC_TYPE_U8, &slice};
+    const astcenc_swizzle swizzle{ASTCENC_SWZ_R, ASTCENC_SWZ_G,
+                                  ASTCENC_SWZ_B, ASTCENC_SWZ_A};
+    const astcenc_error result =
+        astcenc_decompress_image(ctx, src, len, &image, &swizzle, 0);
+    astcenc_decompress_reset(ctx);
+    if (result != ASTCENC_SUCCESS)
+        return false;
+    for (size_t i = 3, n = (size_t)width * height * 4u; i < n; i += 4)
+        out[i] = out[i] >= 128 ? 255 : (unsigned char)(out[i] * 2);
+    return true;
 }
 
 SDL_GPUTexture *ReiPanHdLoad(const std::string &path, size_t &gpu_bytes)
@@ -105,23 +136,20 @@ SDL_GPUTexture *ReiPanHdLoad(const std::string &path, size_t &gpu_bytes)
         return nullptr;
     std::memcpy(h, data + 12, sizeof(h));
     const uint32_t width = h[6], height = h[7], levels = h[11], kv = h[12];
-    SDL_GPUTextureFormat format;
     uint32_t block;
     switch (h[4])
     {
-    case 0x93B0: format = SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM; block = 4; break;
-    case 0x93B2: format = SDL_GPU_TEXTUREFORMAT_ASTC_5x5_UNORM; block = 5; break;
-    case 0x93B4: format = SDL_GPU_TEXTUREFORMAT_ASTC_6x6_UNORM; block = 6; break;
-    case 0x93B7: format = SDL_GPU_TEXTUREFORMAT_ASTC_8x8_UNORM; block = 8; break;
+    case 0x93B0: block = 4; break;
+    case 0x93B2: block = 5; break;
+    case 0x93B4: block = 6; break;
+    case 0x93B7: block = 8; break;
     default: return nullptr;
     }
     if (h[0] != 0x04030201u || width == 0 || height == 0 || width > 4096 ||
-        height > 4096 || levels == 0 || levels > 13 || kv > size - 64 ||
-        !SDL_GPUTextureSupportsFormat(g_device, format, SDL_GPU_TEXTURETYPE_2D,
-                                      SDL_GPU_TEXTUREUSAGE_SAMPLER))
+        height > 4096 || levels == 0 || levels > 13 || kv > size - 64)
         return nullptr;
 
-    size_t at = 64 + (size_t)kv, total = 0;
+    size_t at = 64 + (size_t)kv;
     size_t offset[13], bytes[13];
     for (uint32_t i = 0; i < levels; i++)
     {
@@ -136,18 +164,34 @@ SDL_GPUTexture *ReiPanHdLoad(const std::string &path, size_t &gpu_bytes)
             return nullptr;
         offset[i] = at;
         bytes[i] = n;
-        total += n;
         at += (n + 3u) & ~3u;
+    }
+
+    uint32_t first = 0;
+    while (first + 1 < levels &&
+           ((width >> first) > 1024 || (height >> first) > 1024))
+        first++;
+    size_t total = 0;
+    for (uint32_t i = first; i < levels; i++)
+        total += (size_t)SDL_max(1u, width >> i) * SDL_max(1u, height >> i) * 4u;
+    std::vector<unsigned char> rgba(total);
+    for (size_t i = first, to = 0; i < levels; i++)
+    {
+        const uint32_t w = SDL_max(1u, width >> i), ht = SDL_max(1u, height >> i);
+        if (!ReiPanHdDecode(data + offset[i], bytes[i], block, w, ht,
+                            rgba.data() + to))
+            return nullptr;
+        to += (size_t)w * ht * 4u;
     }
 
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
-    info.format = format;
+    info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    info.width = width;
-    info.height = height;
+    info.width = SDL_max(1u, width >> first);
+    info.height = SDL_max(1u, height >> first);
     info.layer_count_or_depth = 1;
-    info.num_levels = levels;
+    info.num_levels = levels - first;
     info.sample_count = SDL_GPU_SAMPLECOUNT_1;
     SDL_GPUTexture *texture = SDL_CreateGPUTexture(g_device, &info);
     if (texture == nullptr)
@@ -165,24 +209,23 @@ SDL_GPUTexture *ReiPanHdLoad(const std::string &path, size_t &gpu_bytes)
     bool ok = false;
     if (cmd != nullptr)
     {
-        for (size_t i = 0, to = 0; i < levels; to += bytes[i], i++)
-            std::memcpy(mapped + to, data + offset[i], bytes[i]);
+        std::memcpy(mapped, rgba.data(), total);
         SDL_UnmapGPUTransferBuffer(g_device, transfer);
         SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(cmd);
         Uint32 from = 0;
-        for (uint32_t i = 0; i < levels; i++)
+        for (uint32_t i = first; i < levels; i++)
         {
             SDL_GPUTextureTransferInfo src{};
             src.transfer_buffer = transfer;
             src.offset = from;
             SDL_GPUTextureRegion dst{};
             dst.texture = texture;
-            dst.mip_level = i;
+            dst.mip_level = i - first;
             dst.w = SDL_max(1u, width >> i);
             dst.h = SDL_max(1u, height >> i);
             dst.d = 1;
             SDL_UploadToGPUTexture(copy, &src, &dst, false);
-            from += (Uint32)bytes[i];
+            from += (Uint32)(dst.w * dst.h * 4u);
         }
         SDL_EndGPUCopyPass(copy);
         ok = SDL_SubmitGPUCommandBuffer(cmd);
@@ -232,6 +275,8 @@ patch(R, '#include "reipan_renderer.h"\n',
       '#include <filesystem>\n'
       '#include <string>\n'
       '#include <unordered_map>\n'
+      '#include <vector>\n'
+      '#include "astcenc.h"\n'
       'extern "C" const char *ReiPan_AndroidTexName(void);\n'
       '#endif\n')
 patch(R, "TextureEntry *GetTexture(const sceGsTex0 *tex0)\n{\n",
@@ -249,3 +294,25 @@ patch(R, CREATE + AFTER,
       "    if (entry == nullptr)\n"
       "        entry = CreatePendingTexture(\n"
       "            hash, 1 << tex0->TW, 1 << tex0->TH, std::move(rgba));\n" + AFTER)
+
+# ---- astcenc (ASTC decoder) -----------------------------------------------------
+with open("CMakeLists.txt", encoding="utf-8") as f:
+    cmake = f.read()
+if "REIPAN_ANDROID_HD:astcenc" not in cmake:
+    cmake += """
+if(ANDROID) # REIPAN_ANDROID_HD:astcenc
+    include(FetchContent)
+    set(ASTCENC_ISA_NEON ON CACHE BOOL "" FORCE)
+    set(ASTCENC_CLI OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(astcenc
+        GIT_REPOSITORY https://github.com/ARM-software/astc-encoder.git
+        GIT_TAG 4.8.0
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(astcenc)
+    target_include_directories(ReiPan PRIVATE ${astcenc_SOURCE_DIR}/Source)
+    target_link_libraries(ReiPan PRIVATE astcenc-neon-static)
+endif()
+"""
+    with open("CMakeLists.txt", "w", encoding="utf-8") as f:
+        f.write(cmake)
+    print("patched: CMakeLists.txt")
