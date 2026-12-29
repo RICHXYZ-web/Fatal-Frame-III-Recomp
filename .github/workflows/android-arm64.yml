@@ -123,6 +123,11 @@ jobs:
           test -f apply_perf.py || { echo "apply_perf.py tidak ada di root repo"; exit 1; }
           python3 apply_perf.py
 
+      - name: HD texture pack
+        run: |
+          test -f apply_texhd.py || { echo "apply_texhd.py tidak ada di root repo"; exit 1; }
+          python3 apply_texhd.py
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
