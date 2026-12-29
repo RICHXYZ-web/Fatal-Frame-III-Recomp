@@ -1025,3 +1025,151 @@ if "ReiPan_AndroidTakeSaveRequest" not in s:
          '#include "reipan/io/reipan_touch.h"\n' + s[at:])
     open(P, "w", encoding="utf-8").write(s)
     print("patched:", P)
+
+
+# ---- texture pack study: log PCSX2 replacement names ------------------------------
+# Writes one "ReiPan tex: <name>" line to reipan.log for every new texture, named the
+# way PCSX2 names replacement files, so a PS2 texture pack can be matched against it.
+# Logging only; nothing on screen changes.
+import hashlib
+import urllib.request
+
+XXH_URL = "https://raw.githubusercontent.com/Cyan4973/xxHash/v0.8.2/xxhash.h"
+XXH_SHA = "be275e9db21a503c37f24683cdb4908f2370a3e35ab96e02c4ea73dc8e399c43"
+XXH_DST = "src/reipan/gs/xxhash.h"
+
+TEXLOG = r'''#ifdef __ANDROID__
+/* PCSX2 names a replacement "<TEX0Hash>-<CLUTHash>-<bits>".  For PSMT8, PSMT4 and
+ * PSMCT32 textures of at least one block it hashes the raw 256-byte GS blocks in
+ * row order.  Textures smaller than a block, and the "high" formats PSMT8H, PSMT4HL
+ * and PSMT4HH, are hashed as one index byte per texel, row by row.  The CLUT hash
+ * covers the 16 or 256 RGBA32 entries in index order. */
+static void ReiPan_TexLog(const sceGsTex0 *tex0)
+{
+    static std::unordered_set<uint64_t> seen;
+    static int lines;
+
+    const int psm = (int)tex0->PSM;
+    const int tw = 1 << tex0->TW;
+    const int th = 1 << tex0->TH;
+    const int tbp = (int)tex0->TBP0;
+    const int tbw = (int)tex0->TBW;
+    int bw, bh, pal;
+
+    if (psm == PSMT8) { bw = 16; bh = 16; pal = 256; }
+    else if (psm == PSMT4) { bw = 32; bh = 16; pal = 16; }
+    else if (psm == PSMCT32) { bw = 8; bh = 8; pal = 0; }
+    else if (psm == PSMT8H) { bw = 8; bh = 8; pal = 256; }
+    else if (psm == PSMT4HL || psm == PSMT4HH) { bw = 8; bh = 8; pal = 16; }
+    else return;
+    if (lines >= 4000 || tw > 1024 || th > 1024 || (pal && tex0->CPSM > 1) ||
+        (!pal && (tw < bw || th < bh)))
+        return;
+    const bool high = psm == PSMT8H || psm == PSMT4HL || psm == PSMT4HH;
+    const bool expand = high || tw < bw || th < bh;
+
+    const unsigned char *mem = &ReiPan::GS::gsHelper.mem_[0];
+    const size_t vram = ReiPan::GS::gsHelper.mem_.size();
+    XXH3_state_t st;
+    XXH3_64bits_reset(&st);
+    for (int y = 0; expand && y < th; y++)
+    {
+        unsigned char row[1024];
+        for (int x = 0; x < tw; x++)
+        {
+            if (high)
+            {
+                const int b = ReadGsByte(GetPixelAddressPSMCT32(tbp, tbw, x, y) + 3);
+                row[x] = (unsigned char)(psm == PSMT8H ? b : psm == PSMT4HL ? b & 15 : b >> 4);
+            }
+            else if (psm == PSMT8)
+                row[x] = ReadGsByte(GetPixelAddressPSMT8(tbp, tbw, x, y));
+            else
+            {
+                const int a = GetPixelAddressPSMT4(tbp, tbw, x, y);
+                row[x] = (unsigned char)((ReadGsByte(a >> 1) >> ((a & 1) << 2)) & 15);
+            }
+        }
+        XXH3_64bits_update(&st, row, (size_t)tw);
+    }
+    for (int y = 0; !expand && y < th; y += bh)
+    {
+        for (int x = 0; x < tw; x += bw)
+        {
+            size_t addr;
+            if (psm == PSMT8)
+                addr = (size_t)GetPixelAddressPSMT8(tbp, tbw, x, y);
+            else if (psm == PSMT4)
+                addr = (size_t)GetPixelAddressPSMT4(tbp, tbw, x, y) >> 1;
+            else
+                addr = (size_t)GetPixelAddressPSMCT32(tbp, tbw, x, y);
+            addr = (addr & ~(size_t)255) % vram;
+            XXH3_64bits_update(&st, mem + addr, 256);
+        }
+    }
+    const uint64_t tex_hash = XXH3_64bits_digest(&st);
+
+    uint64_t clut_hash = 0;
+    if (pal)
+    {
+        unsigned char clut[256 * 4];
+        for (int i = 0; i < pal; i++)
+        {
+            int cx, cy;
+            if (pal == 256)
+            {
+                cy = (i & 0xe0) >> 4;
+                cx = i & 0x07;
+                if (i & 0x08) cy++;
+                if (i & 0x10) cx += 8;
+            }
+            else
+            {
+                cy = ((i >> 3) & 1) + ((int)tex0->CSA & 0x0e);
+                cx = (i & 0x07) + (((int)tex0->CSA & 1) << 3);
+            }
+            const int p = GetPixelAddressPSMCT32((int)tex0->CBP, 1, cx, cy);
+            for (int c = 0; c < 4; c++)
+                clut[i * 4 + c] = ReadGsByte(p + c);
+        }
+        clut_hash = XXH3_64bits(clut, (size_t)pal * 4);
+    }
+
+    /* bit 14 was TCC in older PCSX2; packs made then carry it. */
+    const unsigned int bits = (unsigned int)psm | ((unsigned int)tex0->TW << 6) |
+                              ((unsigned int)tex0->TH << 10) |
+                              ((unsigned int)tex0->TCC << 14);
+
+    if (!seen.insert(tex_hash ^ (clut_hash * 0x9e3779b97f4a7c15ull) ^ bits).second)
+        return;
+    lines++;
+    if (pal)
+        SDL_Log("ReiPan tex: %llx-%llx-%08x", (unsigned long long)tex_hash,
+                (unsigned long long)clut_hash, bits);
+    else
+        SDL_Log("ReiPan tex: %llx-%08x", (unsigned long long)tex_hash, bits);
+}
+#endif
+
+'''
+
+P = "src/reipan/gs/reipan_gs.cpp"
+s = open(P, encoding="utf-8").read()
+if "ReiPan_TexLog" not in s:
+    data = urllib.request.urlopen(XXH_URL, timeout=60).read()
+    if hashlib.sha256(data).hexdigest() != XXH_SHA:
+        sys.exit("ERROR: xxhash.h checksum mismatch")
+    open(XXH_DST, "wb").write(data)
+
+    fn = "unsigned char *ReiPan_GsDownloadTexture(sceGsTex0 *tex0, uint64_t *hash)\n"
+    call = "    const uint64_t t0 = NowNs();\n    if (hash != nullptr)\n    {\n        *hash = ReiPan_GetTextureHash(tex0);\n"
+    inc = '#include "../reipan_profiler.h"\n'
+    for anchor in (fn, call, inc):
+        if s.count(anchor) != 1:
+            sys.exit("ERROR: texture log hook not found in " + P)
+    s = s.replace(call, "#ifdef __ANDROID__\n    ReiPan_TexLog(tex0);\n#endif\n" + call)
+    s = s.replace(fn, TEXLOG + fn)
+    s = s.replace(inc, inc + '#ifdef __ANDROID__\n#define XXH_INLINE_ALL\n#include "xxhash.h"\n'
+                  '#include <SDL3/SDL_log.h>\n#include <unordered_set>\n#endif\n')
+    open(P, "w", encoding="utf-8").write(s)
+    print("patched:", P)
