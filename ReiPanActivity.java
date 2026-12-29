@@ -232,6 +232,7 @@ public class ReiPanActivity extends SDLActivity {
 
     /* ---- settings menu behind the gear ---- */
     private static native void nativeReloadConfig();
+    private static native void nativeSetEffects(boolean on);
 
     /* True when the game started before it could read its folder. */
     private boolean startedWithoutAccess;
@@ -250,6 +251,7 @@ public class ReiPanActivity extends SDLActivity {
         {"2", "render.scale", "Skala resolusi", "1.0000=1x|1.2500=1.25x|1.5000=1.5x|2.0000=2x"},
         {"2", "grade.brightness", "Kecerahan", "1.000=1.0|1.250=1.25|1.500=1.5|1.750=1.75"},
         {"2", "grade.contrast", "Kontras", "0.900=0.9|1.000=1.0|1.100=1.1"},
+        {"3", "ui.effects", "Efek distorsi hantu & glow", "1=Nyala|0=Mati"},
         {"3", "render.msaa", "Anti-aliasing", "1=Mati|2=2x|4=4x"},
         {"3", "render.anisotropy", "Anisotropic", "1=Mati|4=4x|8=8x|16=16x"},
         {"3", "render.smooth_2d", "Haluskan 2D", OFF_ON},
@@ -536,6 +538,7 @@ public class ReiPanActivity extends SDLActivity {
         public void run() {
             try {
                 nativeStats(stats);
+                nativeSetEffects(!"0".equals(uiPrefs().getString("ui.effects", "1")));
                 long now = SystemClock.elapsedRealtimeNanos();
                 if (lastStatsNs != 0 && stats[1] > 0) {
                     double fps = (stats[0] - lastFrames) * 1e9 / (now - lastStatsNs);

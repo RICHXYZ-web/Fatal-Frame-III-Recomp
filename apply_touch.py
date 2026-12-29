@@ -935,3 +935,24 @@ if "reipan_released" not in s:
     s = s[:at] + "#include <SDL3/SDL_timer.h>\n" + s[at:]
     open(Y, "w", encoding="utf-8").write(s)
     print("patched:", Y)
+
+
+# ---- optional: skip ghost distortion and the room glow ---------------------------
+DECL = "int ReiPan_AndroidEffectsOn(void);\n"
+patch("src/reipan/rendering/reipan_renderer.cpp",
+      "    if (glow == nullptr || !g_frame_active || !EnsureRenderer())\n",
+      "    if (!ReiPan_AndroidEffectsOn() ||\n        glow == nullptr || !g_frame_active || !EnsureRenderer())\n")
+for F, old, new in (
+    ("src/graphics/effect/effect.c", "SetPartsDeform(ec);",
+     "if (ReiPan_AndroidEffectsOn()) SetPartsDeform(ec);"),
+    ("src/ingame/ingame_effect.c", "static void IgEffectSubFuncPDeformMain(void)\n{\n",
+     "static void IgEffectSubFuncPDeformMain(void)\n{\n    if (!ReiPan_AndroidEffectsOn())\n        return;\n")):
+    s = open(F, encoding="utf-8").read()
+    if "ReiPan_AndroidEffectsOn" not in s:
+        if s.count(old) != 1:
+            sys.exit("ERROR: effect hook not found in " + F)
+        s = s.replace(old, new)
+        at = s.index("#include")
+        s = s[:at] + '#include "reipan/io/reipan_touch.h"\n' + s[at:]
+        open(F, "w", encoding="utf-8").write(s)
+        print("patched:", F)
