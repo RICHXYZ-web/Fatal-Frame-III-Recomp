@@ -310,6 +310,8 @@ if(ANDROID) # REIPAN_ANDROID_HD:astcenc
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(astcenc)
     target_include_directories(ReiPan PRIVATE ${astcenc_SOURCE_DIR}/Source)
+    # astcenc builds with -Werror; newer NDK clang warns about its FP flags
+    target_compile_options(astcenc-neon-static PRIVATE -Wno-error)
     target_link_libraries(ReiPan PRIVATE astcenc-neon-static)
 endif()
 """
