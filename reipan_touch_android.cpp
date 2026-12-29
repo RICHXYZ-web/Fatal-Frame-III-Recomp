@@ -80,6 +80,8 @@ std::atomic<int> g_paused{0};
 std::atomic<int> g_frames{0};
 std::atomic<bool> g_reload{false};
 std::atomic<bool> g_effects{true};
+/* SDL ticks of the last "save anywhere" tap, 0 when none is waiting. */
+std::atomic<Uint64> g_save_tap{0};
 /* render w, render h, output w, output h, dynamic resolution % */
 std::atomic<int> g_res[5] = {{0}, {0}, {0}, {0}, {100}};
 /* Held for the whole of a frame that touches the swapchain. */
@@ -143,6 +145,19 @@ Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetEffects(JNIEnv *, jclass, jb
 int ReiPan_AndroidEffectsOn(void)
 {
     return g_effects.load() ? 1 : 0;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeRequestSave(JNIEnv *, jclass)
+{
+    g_save_tap.store(SDL_GetTicks());
+}
+
+int ReiPan_AndroidTakeSaveRequest(void)
+{
+    const Uint64 tap = g_save_tap.exchange(0);
+    /* A tap outside free roaming must not open the menu later. */
+    return tap != 0 && SDL_GetTicks() - tap < 1000;
 }
 
 int ReiPan_AndroidTakeReload(void)
@@ -278,6 +293,7 @@ void ReiPan_AndroidBoostThread(void) {}
 void ReiPan_AndroidCountFrame(void) {}
 int ReiPan_AndroidTakeReload(void) { return 0; }
 int ReiPan_AndroidEffectsOn(void) { return 1; }
+int ReiPan_AndroidTakeSaveRequest(void) { return 0; }
 void ReiPan_AndroidSetResolution(int, int, int, int, int) {}
 int ReiPan_TouchButtonHeld(int) { return 0; }
 unsigned char ReiPan_TouchStickValue(int) { return 127; }

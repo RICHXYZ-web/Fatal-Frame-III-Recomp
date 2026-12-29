@@ -956,3 +956,72 @@ for F, old, new in (
         s = s[:at] + '#include "reipan/io/reipan_touch.h"\n' + s[at:]
         open(F, "w", encoding="utf-8").write(s)
         print("patched:", F)
+
+
+# ---- photo result screen: never wait for ever on the ghost's voice ---------------
+# Step 8 (the hint picture) stays up while its sound stream plays.  A stream
+# that never reports its end left the game on the photo for good.
+P = "src/ingame/photo/photo_dat.c"
+s = open(P, encoding="utf-8").read()
+if "reipan_photo_wait" not in s:
+    for old, new in (
+        ("            photo_wrk.cnt = 0x32;\n        }\n        else\n        {\n"
+         "            photo_wrk.cnt = 0;\n        }\n",
+         "            photo_wrk.cnt = 0x32;\n            reipan_photo_wait = 0;\n        }\n        else\n        {\n"
+         "            photo_wrk.cnt = 0;\n"
+         "            if (++reipan_photo_wait >= 900)   /* 30 s at 30 ticks/s */\n"
+         "            {\n"
+         "                SDL_Log(\"ReiPan photo: voice stream %d never ended, stopping it\",\n"
+         "                        photo_wrk.stream);\n"
+         "                StreamAutoFadeOut(photo_wrk.stream, 5);\n"
+         "                photo_wrk.stream = -1;\n"
+         "                reipan_photo_wait = 0;\n"
+         "            }\n"
+         "        }\n"),
+        ("        ret = row->func();\n",
+         "        {\n"
+         "            /* a step that lasts 5 s is written to the log */\n"
+         "            static int last = -1, ticks = 0;\n"
+         "            ticks = photo_wrk.mode == last ? ticks + 1 : 0;\n"
+         "            last = photo_wrk.mode;\n"
+         "            if (ticks > 0 && ticks % 150 == 0)\n"
+         "                SDL_Log(\"ReiPan photo: step %d for %d ticks, cnt %d, stream %d playing %d\",\n"
+         "                        (int)photo_wrk.mode, ticks, (int)photo_wrk.cnt, (int)photo_wrk.stream,\n"
+         "                        photo_wrk.stream < 0 ? 0 : StreamAutoIsPlaying(photo_wrk.stream));\n"
+         "        }\n"
+         "        ret = row->func();\n"),
+    ):
+        if s.count(old) != 1:
+            sys.exit("ERROR: photo hook not found in " + P)
+        s = s.replace(old, new)
+    at = s.index("#include")
+    s = s[:at] + "#include <SDL3/SDL_log.h>\nstatic int reipan_photo_wait;\n" + s[at:]
+    open(P, "w", encoding="utf-8").write(s)
+    print("patched:", P)
+
+
+# ---- save anywhere: the save point menu from the gear menu -----------------------
+# Only while the player walks freely: no ghost alive, no event or pending phase.
+P = "src/ingame/ingame.c"
+s = open(P, encoding="utf-8").read()
+if "ReiPan_AndroidTakeSaveRequest" not in s:
+    old = "    if (IsMenuEnable() && CheckPadTrgPlaySe(pad_key[PAD_KEY_MENU], -1, 0))\n"
+    new = ("#ifdef __ANDROID__\n"
+           "    if (ReiPan_AndroidTakeSaveRequest())\n"
+           "    {\n"
+           "        if (GetGPhaseCtrl()->leaf->id == 0x20 && GetGPhaseCtrl()->next == -1 &&\n"
+           "            AllPlyrIsReady() && IsLockTblOn(4) == 0 && IsMenuEnable() && IsPauseEnable() &&\n"
+           "            EneIsAnyAlive() == 0)\n"
+           "            StorySaveGameReq();\n"
+           "        else\n"
+           "            SDL_Log(\"ReiPan save: not possible here\");\n"
+           "    }\n"
+           "#endif\n" + old)
+    if s.count(old) != 1:
+        sys.exit("ERROR: save hook not found in " + P)
+    s = s.replace(old, new)
+    at = s.index("#include")
+    s = (s[:at] + '#include <SDL3/SDL_log.h>\n#include "ingame/story_save.h"\n'
+         '#include "reipan/io/reipan_touch.h"\n' + s[at:])
+    open(P, "w", encoding="utf-8").write(s)
+    print("patched:", P)

@@ -35,6 +35,8 @@ void ReiPan_AndroidCountFrame(void);
 int ReiPan_AndroidTakeReload(void);
 /* 0 when the player switched the heavy effects off. */
 int ReiPan_AndroidEffectsOn(void);
+/* 1 once when "save anywhere" was tapped in the last second. */
+int ReiPan_AndroidTakeSaveRequest(void);
 void ReiPan_AndroidSetResolution(int render_w, int render_h, int out_w, int out_h,
                                  int dyn_percent);
 

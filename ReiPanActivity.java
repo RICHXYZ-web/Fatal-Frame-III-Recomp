@@ -233,6 +233,7 @@ public class ReiPanActivity extends SDLActivity {
     /* ---- settings menu behind the gear ---- */
     private static native void nativeReloadConfig();
     private static native void nativeSetEffects(boolean on);
+    private static native void nativeRequestSave();
 
     /* True when the game started before it could read its folder. */
     private boolean startedWithoutAccess;
@@ -386,6 +387,20 @@ public class ReiPanActivity extends SDLActivity {
                 }
             }));
         } else if (tab == 6) {
+            rows.addView(button("Simpan game di mana saja", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    closeMenu();
+                    try {
+                        nativeRequestSave();
+                        Toast.makeText(ReiPanActivity.this,
+                                "Membuka menu simpan. Tidak bisa saat ada hantu atau adegan cerita.",
+                                Toast.LENGTH_SHORT).show();
+                    } catch (UnsatisfiedLinkError ignored) {
+                        /* the native library is not loaded yet */
+                    }
+                }
+            }));
             rows.addView(caption("Pengaturan game, audio, dan cheat tidak tersimpan di "
                     + "reipan.ini, jadi tetap diatur dari menu bawaan game."));
             if (!CREATOR.isEmpty()) {
