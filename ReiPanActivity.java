@@ -403,6 +403,70 @@ public class ReiPanActivity extends SDLActivity {
         return found != null ? found : s;
     }
 
+    /* Penjelasan di bawah tiap pengaturan: {kunci, Indonesia, English}. */
+    private static final String[][] HINTS = {
+        {"ui.lang", "Bahasa untuk menu ini.",
+                "Language used by this menu."},
+        {"ui.fps", "Menampilkan angka FPS di layar.",
+                "Shows the FPS counter on screen."},
+        {"ui.minimal", "Lengkap juga menampilkan resolusi gambar dan layar.",
+                "Full also shows the render and screen resolution."},
+        {"ui.corner", "Posisi overlay FPS di bagian atas layar.",
+                "Where the FPS overlay sits at the top."},
+        {"render.mode", "Cara menentukan ukuran gambar: asli PS2, mengikuti layar, atau mengikuti skala.",
+                "How the picture size is chosen: PS2 native, the screen, or a scale."},
+        {"render.scale", "Makin besar makin tajam, tetapi GPU makin berat.",
+                "Higher is sharper but harder on the GPU."},
+        {"grade.brightness", "Mencerahkan gambar game.",
+                "Makes the game picture brighter."},
+        {"grade.contrast", "Mengatur beda antara bagian terang dan gelap.",
+                "Sets the difference between light and dark areas."},
+        {"ui.effects", "Mati menghilangkan distorsi hantu dan pendar ruangan. Bisa membantu FPS.",
+                "Off removes ghost distortion and room glow. May help FPS."},
+        {"render.msaa", "Menghaluskan tepi objek. Makin tinggi makin berat.",
+                "Smooths object edges. Higher values cost more."},
+        {"render.anisotropy", "Mempertajam lantai dan dinding yang dilihat menyamping.",
+                "Sharpens floors and walls seen at an angle."},
+        {"render.smooth_2d", "Menghaluskan gambar 2D seperti menu dan ikon.",
+                "Smooths 2D art such as menus and icons."},
+        {"render.hd_fonts", "Memakai huruf resolusi tinggi jika tersedia.",
+                "Uses high resolution fonts when available."},
+        {"smoothing.interpolate_motion", "Menghaluskan gerak pada frame tambahan. Tidak terasa tanpa frame tambahan.",
+                "Smooths motion on extra frames. No visible effect without them."},
+        {"gyro.look", "Membidik dengan memiringkan HP atau kontroler bersensor gerak.",
+                "Aim by tilting a phone or controller with motion sensors."},
+        {"gyro.sensitivity", "Seberapa cepat bidikan mengikuti kemiringan.",
+                "How fast the aim follows your tilt."},
+        {"gyro.invert_x", "Membalik arah kiri dan kanan bidikan gyro.",
+                "Reverses left and right for gyro aiming."},
+        {"gyro.invert_y", "Membalik arah atas dan bawah bidikan gyro.",
+                "Reverses up and down for gyro aiming."},
+        {"rumble.strength", "Kekuatan getaran kontroler.",
+                "Strength of controller vibration."},
+        {"over_shoulder_camera.enabled", "Sudut pandang dari belakang bahu karakter.",
+                "Views the game from behind the character's shoulder."},
+        {"over_shoulder_camera.left_shoulder", "Bahu yang dipakai kamera.",
+                "Which shoulder the camera looks over."},
+        {"over_shoulder_camera.auto_follow", "Kamera otomatis berputar mengikuti arah jalan.",
+                "The camera turns by itself to follow your movement."},
+        {"over_shoulder_camera.invert_y", "Membalik gerak kamera ke atas dan bawah.",
+                "Reverses camera movement up and down."},
+        {"over_shoulder_camera.sensitivity", "Kecepatan putar kamera.",
+                "How fast the camera turns."},
+        {"over_shoulder_camera.fov", "Makin besar, makin luas area yang terlihat.",
+                "Higher values show a wider area."},
+    };
+
+    private String hint(String key) {
+        boolean english = "en".equals(uiPrefs().getString("ui.lang", "id"));
+        for (String[] h : HINTS) {
+            if (h[0].equals(key)) {
+                return h[english ? 2 : 1];
+            }
+        }
+        return "";
+    }
+
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
@@ -656,8 +720,11 @@ public class ReiPanActivity extends SDLActivity {
         if (o[3].equals(OFF_ON) || o[3].equals("1=Nyala|0=Mati")) {
             c.setOrientation(android.widget.LinearLayout.HORIZONTAL);
             c.setGravity(Gravity.CENTER_VERTICAL);
-            c.addView(words(o[2], 13, INK, true),
-                    new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
+            android.widget.LinearLayout label = new android.widget.LinearLayout(this);
+            label.setOrientation(android.widget.LinearLayout.VERTICAL);
+            label.addView(words(o[2], 13, INK, true));
+            label.addView(words(hint(o[1]), 11, MUTED, false));
+            c.addView(label, new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
             android.widget.Switch toggle = new android.widget.Switch(this);
             toggle.setChecked("1".equals(now));
             if (Build.VERSION.SDK_INT >= 23) {
@@ -679,6 +746,7 @@ public class ReiPanActivity extends SDLActivity {
         }
 
         c.addView(words(o[2], 13, INK, true));
+        c.addView(words(hint(o[1]), 11, MUTED, false));
         android.widget.LinearLayout line = new android.widget.LinearLayout(this);
         final TextView[] chips = new TextView[choices.length];
         for (int i = 0; i < choices.length; i++) {
