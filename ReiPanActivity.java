@@ -91,7 +91,7 @@ public class ReiPanActivity extends SDLActivity {
 
     private android.widget.Button button(String s, View.OnClickListener l) {
         android.widget.Button b = new android.widget.Button(this);
-        b.setText(s);
+        b.setText(tr(s));
         b.setTextSize(12);
         b.setOnClickListener(l);
         return b;
@@ -122,7 +122,7 @@ public class ReiPanActivity extends SDLActivity {
 
     private TextView caption(String s) {
         TextView t = new TextView(this);
-        t.setText(s);
+        t.setText(tr(s));
         t.setTextColor(0xFFE8DFC8);
         t.setTextSize(12);
         return t;
@@ -133,8 +133,8 @@ public class ReiPanActivity extends SDLActivity {
         int g = pad.selected;
         float v = g < 0 ? pad.globalScale : pad.scale[g];
         sizeBar.setProgress(Math.round(v * 100f) - 50);
-        editorTitle.setText("Ukuran: " + (g < 0 ? "semua tombol" : GROUPS[g])
-                + "  (geser tombol untuk memindahkan)");
+        editorTitle.setText(tr("Ukuran: ") + tr(g < 0 ? "semua tombol" : GROUPS[g])
+                + tr("  (geser tombol untuk memindahkan)"));
     }
 
     private void openEditor() {
@@ -179,11 +179,11 @@ public class ReiPanActivity extends SDLActivity {
         editor.addView(alphaBar);
 
         android.widget.LinearLayout row = new android.widget.LinearLayout(this);
-        row.addView(button("Tema: " + THEMES[pad.theme], new View.OnClickListener() {
+        row.addView(button(tr("Tema: ") + tr(THEMES[pad.theme]), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 pad.theme = (pad.theme + 1) % THEMES.length;
-                ((android.widget.Button) v).setText("Tema: " + THEMES[pad.theme]);
+                ((android.widget.Button) v).setText(tr("Tema: ") + tr(THEMES[pad.theme]));
                 pad.invalidate();
             }
         }));
@@ -321,6 +321,88 @@ public class ReiPanActivity extends SDLActivity {
         }
     }
 
+    /* Teks sumbernya bahasa Indonesia; "en" diambil dari tabel ini. */
+    private static final java.util.Map<String, String> EN =
+            new java.util.HashMap<String, String>();
+    static {
+        String[][] pairs = {
+            {"Menu", "Menu"},
+            {"Layar", "Display"},
+            {"Grafis", "Graphics"},
+            {"Kontrol", "Controls"},
+            {"Kamera", "Camera"},
+            {"\u25B6  Lanjutkan", "\u25B6  Resume"},
+            {"Kembali ke permainan", "Back to the game"},
+            {"\uD83D\uDCBE  Simpan di mana saja", "\uD83D\uDCBE  Save anywhere"},
+            {"Tidak bisa saat ada hantu atau adegan cerita", "Not available near ghosts or during story scenes"},
+            {"Membuka menu simpan.", "Opening the save menu."},
+            {"Pengaturan game, audio, dan cheat diatur dari menu bawaan game.", "Game, audio and cheat settings are in the game's own menu."},
+            {"Port Android oleh ", "Android port by "},
+            {"\u2725  Atur tata letak sentuh", "\u2725  Edit touch layout"},
+            {"Letak, ukuran, opasitas, dan tema", "Position, size, opacity and theme"},
+            {"Overlay FPS", "FPS overlay"},
+            {"Isi overlay", "Overlay content"},
+            {"Lengkap", "Full"},
+            {"Hanya FPS", "FPS only"},
+            {"Letak overlay", "Overlay position"},
+            {"Tengah atas", "Top centre"},
+            {"Kanan atas", "Top right"},
+            {"Kiri atas", "Top left"},
+            {"Mode resolusi", "Resolution mode"},
+            {"Ikut layar", "Match screen"},
+            {"Skala layar", "Window scale"},
+            {"Skala resolusi", "Resolution scale"},
+            {"Kecerahan", "Brightness"},
+            {"Kontras", "Contrast"},
+            {"Efek distorsi hantu & glow", "Ghost distortion & glow effects"},
+            {"Haluskan 2D", "Smooth 2D"},
+            {"Font HD", "HD fonts"},
+            {"Gerakan halus", "Smooth motion"},
+            {"Bidik dengan gyro", "Gyro aiming"},
+            {"Sensitivitas gyro", "Gyro sensitivity"},
+            {"Rendah", "Low"},
+            {"Sedang", "Medium"},
+            {"Tinggi", "High"},
+            {"Balik gyro X", "Invert gyro X"},
+            {"Balik gyro Y", "Invert gyro Y"},
+            {"Getaran", "Vibration"},
+            {"Mati", "Off"},
+            {"Nyala", "On"},
+            {"Kamera bahu", "Shoulder camera"},
+            {"Sisi bahu", "Shoulder side"},
+            {"Kanan", "Right"},
+            {"Kiri", "Left"},
+            {"Ikuti otomatis", "Auto follow"},
+            {"Balik sumbu Y", "Invert Y axis"},
+            {"Sensitivitas", "Sensitivity"},
+            {"Sudut pandang", "Field of view"},
+            {"Ukuran: ", "Size: "},
+            {"semua tombol", "all buttons"},
+            {"  (geser tombol untuk memindahkan)", "  (drag a button to move it)"},
+            {"Tombol aksi", "Action buttons"},
+            {"Analog kiri", "Left stick"},
+            {"Analog kanan", "Right stick"},
+            {"Opasitas", "Opacity"},
+            {"Tema: ", "Theme: "},
+            {"Darah", "Blood"},
+            {"Arwah", "Spirit"},
+            {"Klasik", "Classic"},
+            {"Selesai", "Done"},
+            {"Aktifkan \"Izinkan akses ke semua file\", lalu kembali ke game.", "Turn on \"Allow access to all files\", then return to the game."},
+        };
+        for (String[] pair : pairs) {
+            EN.put(pair[0], pair[1]);
+        }
+    }
+
+    private String tr(String s) {
+        if (!"en".equals(uiPrefs().getString("ui.lang", "id"))) {
+            return s;
+        }
+        String found = EN.get(s);
+        return found != null ? found : s;
+    }
+
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
@@ -334,6 +416,8 @@ public class ReiPanActivity extends SDLActivity {
             "\uD83D\uDD27", "\uD83C\uDFAE"};
     private static final String[] TITLES = {"Menu", "Layar", "Grafis", "Overlay", "Kontrol"};
     /* which OPTIONS groups each rail tab shows */
+    private static final String[] LANGUAGE =
+            {"9", "ui.lang", "Bahasa / Language", "id=Indonesia|en=English"};
     private static final String[][] GROUPS_OF_TAB = {{}, {"2"}, {"3"}, {"0"}, {"4", "5"}};
 
     private android.graphics.drawable.GradientDrawable shape(int fill, int radius, int border) {
@@ -349,7 +433,7 @@ public class ReiPanActivity extends SDLActivity {
 
     private TextView words(String s, int sp, int color, boolean bold) {
         TextView t = new TextView(this);
-        t.setText(s);
+        t.setText(tr(s));
         t.setTextSize(sp);
         t.setTextColor(color);
         if (bold) {
@@ -500,16 +584,17 @@ public class ReiPanActivity extends SDLActivity {
                     closeMenu();
                     try {
                         nativeRequestSave();
-                        Toast.makeText(ReiPanActivity.this, "Membuka menu simpan.",
+                        Toast.makeText(ReiPanActivity.this, tr("Membuka menu simpan."),
                                 Toast.LENGTH_SHORT).show();
                     } catch (UnsatisfiedLinkError ignored) {
                         /* the native library is not loaded yet */
                     }
                 }
             });
-            rows.addView(words("Pengaturan game, audio, dan cheat diatur dari menu bawaan game."
-                    + (CREATOR.isEmpty() ? "" : "\n" + CREDIT), 11, MUTED, false),
+            rows.addView(words(tr("Pengaturan game, audio, dan cheat diatur dari menu bawaan game.")
+                    + (CREATOR.isEmpty() ? "" : "\n" + tr("Port Android oleh ") + CREATOR), 11, MUTED, false),
                     spaced(-1, -2, dp(10)));
+            option(LANGUAGE, new java.util.HashMap<String, String>());
         } else if (tab == 4) {
             action("\u2725  Atur tata letak sentuh", "Letak, ukuran, opasitas, dan tema",
                     new View.OnClickListener() {
@@ -545,6 +630,11 @@ public class ReiPanActivity extends SDLActivity {
         (key.startsWith("ui.") ? uiPrefs() : pendingPrefs())
                 .edit().putString(key, value).apply();
         placeStats();
+        if ("ui.lang".equals(key)) {
+            closeMenu(); /* rebuild every label in the new language */
+            openMenu();
+            return;
+        }
         if (!key.startsWith("ui.")) {
             applyPending();
             try {
@@ -858,7 +948,7 @@ public class ReiPanActivity extends SDLActivity {
         }
         prefs.edit().putBoolean("asked_all_files", true).apply();
         Toast.makeText(this,
-                "Aktifkan \"Izinkan akses ke semua file\", lalu kembali ke game.",
+                tr("Aktifkan \"Izinkan akses ke semua file\", lalu kembali ke game."),
                 Toast.LENGTH_LONG).show();
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
