@@ -54,6 +54,9 @@ public class ReiPanActivity extends SDLActivity {
     /* {frames, render w, render h, output w, output h, dynamic resolution %} */
     private static native void nativeStats(int[] out);
 
+    /* true selama Camera Obscura diangkat */
+    private static native boolean nativeAiming();
+
     /* The touch pad fades out after this long with no finger on the screen. */
     private static final long HIDE_AFTER_MS = 4000;
 
@@ -701,6 +704,7 @@ public class ReiPanActivity extends SDLActivity {
         }
         if (!key.startsWith("ui.")) {
             applyPending();
+            loadGyro();
             try {
                 nativeReloadConfig();
             } catch (UnsatisfiedLinkError ignored) {
@@ -1086,8 +1090,85 @@ public class ReiPanActivity extends SDLActivity {
         inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
     }
 
+    /* ---- gyro ponsel: ditambahkan ke stik kanan ---- */
+    private boolean gyroOn;
+    private float gyroSens = 1.5f, gyroSignX = 1f, gyroSignY = 1f;
+
+    private void loadGyro() {
+        java.util.Map<String, String> v = new java.util.HashMap<String, String>();
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                readIni(v, new java.util.HashMap<String, String>());
+            }
+            gyroOn = "1".equals(v.get("gyro.look"));
+            String sens = v.get("gyro.sensitivity");
+            gyroSens = sens == null ? 1.5f : Float.parseFloat(sens);
+            gyroSignX = "1".equals(v.get("gyro.invert_x")) ? -1f : 1f;
+            gyroSignY = "1".equals(v.get("gyro.invert_y")) ? -1f : 1f;
+        } catch (java.io.IOException e) {
+            gyroOn = false;
+        } catch (NumberFormatException e) {
+            gyroSens = 1.5f;
+        }
+    }
+
+    private final android.hardware.SensorEventListener gyroListener =
+            new android.hardware.SensorEventListener() {
+        @Override
+        public void onSensorChanged(android.hardware.SensorEvent e) {
+            if (pad == null) {
+                return;
+            }
+            float x = 0f, y = 0f;
+            if (gyroOn && !gamepadConnected && menu == null && editor == null
+                    && cameraRaised()) {
+                /* Sumbu sensor mengikuti posisi tegak; layar dipakai mendatar. */
+                float side = getWindowManager().getDefaultDisplay().getRotation()
+                        == android.view.Surface.ROTATION_270 ? -1f : 1f;
+                float yaw = -side * e.values[0], pitch = side * e.values[1];
+                float speed = (float) Math.sqrt(yaw * yaw + pitch * pitch);
+                if (speed > 0.04f) {
+                    /* mulai dari 0.3 supaya lolos deadzone stik di game */
+                    float push = 0.3f + 0.7f * Math.min(1f, speed * gyroSens * 0.5f);
+                    x = gyroSignX * push * yaw / speed;
+                    y = gyroSignY * push * pitch / speed;
+                }
+            }
+            pad.setGyro(x, y);
+        }
+
+        @Override
+        public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {
+        }
+    };
+
+    private static boolean cameraRaised() {
+        try {
+            return nativeAiming();
+        } catch (UnsatisfiedLinkError ignored) {
+            return false; /* library native belum dimuat */
+        }
+    }
+
+    private void startGyro() {
+        loadGyro();
+        android.hardware.SensorManager m =
+                (android.hardware.SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        android.hardware.Sensor g = m.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE);
+        if (g != null) {
+            m.registerListener(gyroListener, g,
+                    android.hardware.SensorManager.SENSOR_DELAY_GAME, ui);
+        }
+    }
+
+    private void stopGyro() {
+        ((android.hardware.SensorManager) getSystemService(Context.SENSOR_SERVICE))
+                .unregisterListener(gyroListener);
+    }
+
     @Override
     protected void onPause() {
+        stopGyro();
         ui.removeCallbacks(keepFullscreen);
         closeEditor();
         closeMenu();
@@ -1105,6 +1186,7 @@ public class ReiPanActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        startGyro();
         ui.removeCallbacks(keepFullscreen);
         ui.post(keepFullscreen);
         /* Back from the permission page: the log, settings and saves were
@@ -1178,6 +1260,15 @@ public class ReiPanActivity extends SDLActivity {
         private int buttons;
         private float lsDx, lsDy, rsDx, rsDy;
         private int lsId = -1, rsId = -1;
+        private float gyX, gyY;
+
+        void setGyro(float x, float y) {
+            if (x != gyX || y != gyY) {
+                gyX = x;
+                gyY = y;
+                send();
+            }
+        }
 
         private static final int N = 12, CLASSIC = 3;
         final float[] scale = new float[N];
@@ -1448,18 +1539,33 @@ public class ReiPanActivity extends SDLActivity {
             buttons = 0;
             lsId = rsId = -1;
             lsDx = lsDy = rsDx = rsDy = 0f;
+            gyX = gyY = 0f;
             push();
         }
 
         private void push() {
+            send();
+            invalidate();
+        }
+
+        private void send() {
+            /* L3 dan R3 ditukar: tiap tombol menjalankan fungsi yang satunya. */
+            int out = buttons & ~((1 << L3) | (1 << R3));
+            if ((buttons & (1 << L3)) != 0) {
+                out |= 1 << R3;
+            }
+            if ((buttons & (1 << R3)) != 0) {
+                out |= 1 << L3;
+            }
+            float rx = Math.max(-1f, Math.min(1f, rsDx + gyX));
+            float ry = Math.max(-1f, Math.min(1f, rsDy + gyY));
             try {
-                nativeTouchPad(buttons,
+                nativeTouchPad(out,
                         (int) (lsDx * 32767f), (int) (lsDy * 32767f),
-                        (int) (rsDx * 32767f), (int) (rsDy * 32767f));
+                        (int) (rx * 32767f), (int) (ry * 32767f));
             } catch (UnsatisfiedLinkError e) {
                 // the native library is not up yet
             }
-            invalidate();
         }
 
         // ---- drawing -------------------------------------------------------

@@ -1,4 +1,5 @@
 #include "reipan_touch.h"
+#include "reipan_gyro.h"
 
 #ifdef __ANDROID__
 
@@ -78,6 +79,8 @@ std::atomic<int> g_buttons{0};
 std::atomic<int> g_axis[4] = {{0}, {0}, {0}, {0}};
 std::atomic<int> g_paused{0};
 std::atomic<int> g_frames{0};
+/* 1 while the Camera Obscura is raised, sampled once a frame. */
+std::atomic<int> g_aiming{0};
 std::atomic<bool> g_reload{false};
 std::atomic<bool> g_effects{true};
 /* SDL ticks of the last "save anywhere" tap, 0 when none is waiting. */
@@ -130,6 +133,12 @@ Java_org_reipan_fatalframe3_ReiPanActivity_nativeStats(
     env->SetIntArrayRegion(out, 0, 6, v);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeAiming(JNIEnv *, jclass)
+{
+    return g_aiming.load(std::memory_order_relaxed) != 0;
+}
+
 JNIEXPORT void JNICALL
 Java_org_reipan_fatalframe3_ReiPanActivity_nativeReloadConfig(JNIEnv *, jclass)
 {
@@ -168,6 +177,9 @@ int ReiPan_AndroidTakeReload(void)
 void ReiPan_AndroidCountFrame(void)
 {
     g_frames.fetch_add(1, std::memory_order_relaxed);
+    ReiPan_GyroStatus gyro;
+    ReiPan_GyroGetStatus(&gyro);
+    g_aiming.store(gyro.aiming, std::memory_order_relaxed);
 }
 
 void ReiPan_AndroidSetResolution(int render_w, int render_h, int out_w, int out_h,
