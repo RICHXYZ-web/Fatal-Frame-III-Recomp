@@ -108,6 +108,11 @@ jobs:
           done
           python3 apply_touch.py
 
+      - name: Phone defaults
+        run: |
+          test -f apply_default.py || { echo "apply_default.py tidak ada di root repo"; exit 1; }
+          python3 apply_default.py
+
       - name: Indonesian menus
         run: |
           test -f apply_lang.py || { echo "apply_lang.py tidak ada di root repo"; exit 1; }
