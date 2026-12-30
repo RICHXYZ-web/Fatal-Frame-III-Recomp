@@ -247,10 +247,31 @@ TextureEntry *ReiPanHdTexture(uint64_t hash, int width, int height)
 {
     static size_t used;
     static int replaced;
+    static std::unordered_map<SDL_GPUTexture *, size_t> sizes;
     const auto &index = ReiPanHdIndex();
     const auto found = index.find(ReiPan_AndroidTexName());
-    if (found == index.end() || used >= kHdBudget)
+    if (found == index.end())
         return nullptr;
+    if (used >= kHdBudget)
+    {
+        /* The renderer frees textures on its own: count only the live ones. */
+        std::unordered_map<SDL_GPUTexture *, size_t> live;
+        used = 0;
+        for (const auto &item : g_texture_cache)
+        {
+            const auto s = sizes.find(item.second.texture);
+            if (s != sizes.end() && live.emplace(*s).second)
+                used += s->second;
+        }
+        sizes.swap(live);
+        if (used >= kHdBudget)
+        {
+            static int full;
+            if (full++ % 100 == 0)
+                SDL_Log("ReiPan hd: memory full, %d MB live", (int)(used >> 20));
+            return nullptr;
+        }
+    }
     size_t bytes = 0;
     SDL_GPUTexture *texture = ReiPanHdLoad(found->second, bytes);
     if (texture == nullptr)
@@ -259,6 +280,7 @@ TextureEntry *ReiPanHdTexture(uint64_t hash, int width, int height)
         return nullptr;
     }
     used += bytes;
+    sizes[texture] = bytes;
     if (++replaced % 25 == 1)
         SDL_Log("ReiPan hd: %d textures replaced, %d MB", replaced,
                 (int)(used >> 20));
