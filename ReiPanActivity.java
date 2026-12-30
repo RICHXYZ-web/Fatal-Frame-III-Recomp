@@ -239,10 +239,9 @@ public class ReiPanActivity extends SDLActivity {
     private boolean startedWithoutAccess;
 
     private android.widget.LinearLayout menu, rows;
+    private TextView[] railIcons;
 
     private static final String OFF_ON = "0=Mati|1=Nyala";
-    private static final String[] TABS = {"Overlay", "Tombol", "Tampilan", "Grafis",
-            "Kontrol", "Kamera", "Lainnya"};
     /* {tab, "section.key" in reipan.ini (or ui.* for our own), label, choices} */
     private static final String[][] OPTIONS = {
         {"0", "ui.fps", "Overlay FPS", "1=Nyala|0=Mati"},
@@ -326,6 +325,62 @@ public class ReiPanActivity extends SDLActivity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    /* ---- the panel: a light card with a tab rail on the right ---- */
+    private static final int INK = 0xFF172033, MUTED = 0xFF5B667A, BLUE = 0xFF1F5AA8;
+    private static final int PANEL = 0xFFF8FAFD, CARD = 0xFFEEF2F8, CHIP = 0xFFFFFFFF;
+    private static final int LINE = 0xFFDCE3EE, PICKED = 0xFFD6E4FA;
+
+    private static final String[] RAIL = {"\u2630", "\uD83D\uDDA5", "\u26A1",
+            "\uD83D\uDD27", "\uD83C\uDFAE"};
+    private static final String[] TITLES = {"Menu", "Layar", "Grafis", "Overlay", "Kontrol"};
+    /* which OPTIONS groups each rail tab shows */
+    private static final String[][] GROUPS_OF_TAB = {{}, {"2"}, {"3"}, {"0"}, {"4", "5"}};
+
+    private android.graphics.drawable.GradientDrawable shape(int fill, int radius, int border) {
+        android.graphics.drawable.GradientDrawable d =
+                new android.graphics.drawable.GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(radius));
+        if (border != 0) {
+            d.setStroke(dp(1), border);
+        }
+        return d;
+    }
+
+    private TextView words(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (bold) {
+            t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        }
+        return t;
+    }
+
+    private static android.widget.LinearLayout.LayoutParams spaced(int w, int h, int top) {
+        android.widget.LinearLayout.LayoutParams p =
+                new android.widget.LinearLayout.LayoutParams(w, h);
+        p.topMargin = top;
+        return p;
+    }
+
+    private android.widget.LinearLayout card() {
+        android.widget.LinearLayout c = new android.widget.LinearLayout(this);
+        c.setOrientation(android.widget.LinearLayout.VERTICAL);
+        c.setBackground(shape(CARD, 14, LINE));
+        c.setPadding(dp(12), dp(10), dp(12), dp(10));
+        rows.addView(c, spaced(-1, -2, dp(8)));
+        return c;
+    }
+
+    private void action(String title, String hint, View.OnClickListener l) {
+        android.widget.LinearLayout c = card();
+        c.addView(words(title, 14, INK, true));
+        c.addView(words(hint, 11, MUTED, false));
+        c.setOnClickListener(l);
+    }
+
     private void openMenu() {
         if (menu != null || editor != null) {
             return;
@@ -333,135 +388,247 @@ public class ReiPanActivity extends SDLActivity {
         consuming = false;
         pad.releaseAll();
         showPad();
+        if (!gamepadConnected) {
+            pad.setVisibility(View.INVISIBLE);
+        }
+        gear.setVisibility(View.GONE);
+
         menu = new android.widget.LinearLayout(this);
-        menu.setBackgroundColor(0xF2140D0B);
         menu.setPadding(dp(8), dp(8), dp(8), dp(8));
         menu.setClickable(true);
-
-        android.widget.LinearLayout side = new android.widget.LinearLayout(this);
-        side.setOrientation(android.widget.LinearLayout.VERTICAL);
-        for (int i = 0; i < TABS.length; i++) {
-            final int tab = i;
-            side.addView(button(TABS[i], new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    showTab(tab);
-                }
-            }));
-        }
-        side.addView(button("Tutup", new View.OnClickListener() {
+        /* a tap on the game, left of the panel, closes it */
+        View outside = new View(this);
+        outside.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 closeMenu();
             }
-        }));
-        android.widget.ScrollView left = new android.widget.ScrollView(this);
-        left.addView(side);
-        menu.addView(left, new android.widget.LinearLayout.LayoutParams(dp(120), -1));
+        });
+        menu.addView(outside, new android.widget.LinearLayout.LayoutParams(0, -1, 1f));
+
+        android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setBackground(shape(PANEL, 22, 0));
+        panel.setPadding(dp(12), dp(10), dp(12), dp(10));
+        panel.setClickable(true);
+
+        android.widget.LinearLayout head = new android.widget.LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.LinearLayout names = new android.widget.LinearLayout(this);
+        names.setOrientation(android.widget.LinearLayout.VERTICAL);
+        names.addView(words("Fatal Frame III", 16, INK, true));
+        names.addView(words("The Tormented", 11, MUTED, false));
+        head.addView(names, new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
+        String clock = new java.text.SimpleDateFormat("HH:mm", Locale.US)
+                .format(new java.util.Date());
+        android.os.BatteryManager battery =
+                (android.os.BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+        if (battery != null) {
+            clock += "\n" + battery.getIntProperty(
+                    android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) + "%";
+        }
+        TextView status = words(clock, 11, INK, false);
+        status.setGravity(Gravity.RIGHT);
+        head.addView(status);
+        panel.addView(head);
 
         rows = new android.widget.LinearLayout(this);
         rows.setOrientation(android.widget.LinearLayout.VERTICAL);
-        rows.setPadding(dp(16), 0, dp(8), 0);
-        android.widget.ScrollView right = new android.widget.ScrollView(this);
-        right.addView(rows);
-        menu.addView(right, new android.widget.LinearLayout.LayoutParams(0, -1, 1f));
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(rows);
+        android.widget.LinearLayout.LayoutParams sp =
+                new android.widget.LinearLayout.LayoutParams(-1, 0, 1f);
+        sp.topMargin = dp(6);
+        panel.addView(scroll, sp);
 
-        addContentView(menu, new FrameLayout.LayoutParams(dp(520), -1, Gravity.CENTER));
+        int width = Math.min(dp(360),
+                getResources().getDisplayMetrics().widthPixels - dp(90));
+        menu.addView(panel, new android.widget.LinearLayout.LayoutParams(width, -1));
+
+        android.widget.LinearLayout rail = new android.widget.LinearLayout(this);
+        rail.setOrientation(android.widget.LinearLayout.VERTICAL);
+        rail.setBackground(shape(PANEL, 22, 0));
+        rail.setPadding(dp(6), dp(6), dp(6), dp(6));
+        rail.setClickable(true);
+        railIcons = new TextView[RAIL.length];
+        for (int i = 0; i < RAIL.length; i++) {
+            final int tab = i;
+            TextView icon = words(RAIL[i], 20, INK, false);
+            icon.setGravity(Gravity.CENTER);
+            icon.setContentDescription(TITLES[i]);
+            icon.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showTab(tab);
+                }
+            });
+            android.widget.LinearLayout.LayoutParams ip =
+                    new android.widget.LinearLayout.LayoutParams(-1, 0, 1f);
+            ip.topMargin = dp(4);
+            rail.addView(icon, ip);
+            railIcons[i] = icon;
+        }
+        android.widget.LinearLayout.LayoutParams rp =
+                new android.widget.LinearLayout.LayoutParams(dp(56), -1);
+        rp.leftMargin = dp(8);
+        menu.addView(rail, rp);
+
+        addContentView(menu, new FrameLayout.LayoutParams(-1, -1));
         showTab(0);
     }
 
     private void showTab(int tab) {
-        rows.removeAllViews();
-        TextView head = caption(TABS[tab]);
-        head.setTextSize(18);
-        rows.addView(head);
-        if (tab >= 2 && tab <= 5) {
-            rows.addView(caption("Langsung diterapkan."));
+        for (int i = 0; i < railIcons.length; i++) {
+            railIcons[i].setBackground(shape(i == tab ? PICKED : CARD, 14,
+                    i == tab ? BLUE : 0));
         }
-        if (tab == 1) {
-            rows.addView(button("Atur letak, ukuran, opasitas, tema", new View.OnClickListener() {
+        rows.removeAllViews();
+        ((android.widget.ScrollView) rows.getParent()).scrollTo(0, 0);
+        rows.addView(words(TITLES[tab], 14, BLUE, true), spaced(-1, -2, dp(4)));
+
+        if (tab == 0) {
+            action("\u25B6  Lanjutkan", "Kembali ke permainan", new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     closeMenu();
-                    openEditor();
                 }
-            }));
-        } else if (tab == 6) {
-            rows.addView(button("Simpan game di mana saja", new View.OnClickListener() {
+            });
+            action("\uD83D\uDCBE  Simpan di mana saja",
+                    "Tidak bisa saat ada hantu atau adegan cerita", new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     closeMenu();
                     try {
                         nativeRequestSave();
-                        Toast.makeText(ReiPanActivity.this,
-                                "Membuka menu simpan. Tidak bisa saat ada hantu atau adegan cerita.",
+                        Toast.makeText(ReiPanActivity.this, "Membuka menu simpan.",
                                 Toast.LENGTH_SHORT).show();
                     } catch (UnsatisfiedLinkError ignored) {
                         /* the native library is not loaded yet */
                     }
                 }
-            }));
-            rows.addView(caption("Pengaturan game, audio, dan cheat tidak tersimpan di "
-                    + "reipan.ini, jadi tetap diatur dari menu bawaan game."));
-            if (!CREATOR.isEmpty()) {
-                rows.addView(caption(CREDIT));
-            }
+            });
+            rows.addView(words("Pengaturan game, audio, dan cheat diatur dari menu bawaan game."
+                    + (CREATOR.isEmpty() ? "" : "\n" + CREDIT), 11, MUTED, false),
+                    spaced(-1, -2, dp(10)));
+        } else if (tab == 4) {
+            action("\u2725  Atur tata letak sentuh", "Letak, ukuran, opasitas, dan tema",
+                    new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    closeMenu();
+                    openEditor();
+                }
+            });
         }
+
         java.util.Map<String, String> current = new java.util.HashMap<String, String>();
         try {
             if (android.os.Build.VERSION.SDK_INT >= 26) {
                 readIni(current, new java.util.HashMap<String, String>());
             }
         } catch (java.io.IOException ignored) {
-            /* no file yet: every row shows "-" */
+            /* no file yet: nothing is highlighted */
         }
-        for (final String[] o : OPTIONS) {
-            if (Integer.parseInt(o[0]) != tab) {
-                continue;
+        for (String group : GROUPS_OF_TAB[tab]) {
+            if ("5".equals(group)) {
+                rows.addView(words("Kamera", 14, BLUE, true), spaced(-1, -2, dp(12)));
             }
-            final android.content.SharedPreferences store =
-                    o[1].startsWith("ui.") ? uiPrefs() : pendingPrefs();
-            final String[] choices = o[3].split("\\|");
-            String now = store.getString(o[1], o[1].startsWith("ui.")
-                    ? choices[0].split("=")[0] : current.get(o[1]));
-            final int[] at = {-1};
-            for (int i = 0; i < choices.length; i++) {
-                if (choices[i].split("=")[0].equals(now)) {
-                    at[0] = i;
+            for (String[] o : OPTIONS) {
+                if (o[0].equals(group)) {
+                    option(o, current);
                 }
             }
-            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(caption(o[2]), new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
-            android.widget.Button value = button(
-                    at[0] >= 0 ? choices[at[0]].split("=")[1] : now == null ? "-" : now,
-                    new View.OnClickListener() {
+        }
+    }
+
+    private void apply(String key, String value) {
+        (key.startsWith("ui.") ? uiPrefs() : pendingPrefs())
+                .edit().putString(key, value).apply();
+        placeStats();
+        if (!key.startsWith("ui.")) {
+            applyPending();
+            try {
+                nativeReloadConfig();
+            } catch (UnsatisfiedLinkError ignored) {
+                /* read at the next start instead */
+            }
+        }
+    }
+
+    /* One card per setting: a switch for on/off, otherwise a row of chips. */
+    private void option(final String[] o, java.util.Map<String, String> current) {
+        final boolean ui = o[1].startsWith("ui.");
+        final String[] choices = o[3].split("\\|");
+        String now = (ui ? uiPrefs() : pendingPrefs()).getString(o[1],
+                ui ? choices[0].split("=")[0] : current.get(o[1]));
+        android.widget.LinearLayout c = card();
+
+        if (o[3].equals(OFF_ON) || o[3].equals("1=Nyala|0=Mati")) {
+            c.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            c.setGravity(Gravity.CENTER_VERTICAL);
+            c.addView(words(o[2], 13, INK, true),
+                    new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
+            android.widget.Switch toggle = new android.widget.Switch(this);
+            toggle.setChecked("1".equals(now));
+            if (Build.VERSION.SDK_INT >= 23) {
+                int[][] states = {{android.R.attr.state_checked}, {}};
+                toggle.setThumbTintList(new android.content.res.ColorStateList(
+                        states, new int[] {BLUE, 0xFF9AA5B8}));
+                toggle.setTrackTintList(new android.content.res.ColorStateList(
+                        states, new int[] {0x801F5AA8, 0x809AA5B8}));
+            }
+            toggle.setOnCheckedChangeListener(
+                    new android.widget.CompoundButton.OnCheckedChangeListener() {
                 @Override
-                public void onClick(View v) {
-                    at[0] = (at[0] + 1) % choices.length;
-                    String[] c = choices[at[0]].split("=");
-                    store.edit().putString(o[1], c[0]).apply();
-                    ((android.widget.Button) v).setText(c[1]);
-                    placeStats();
-                    if (!o[1].startsWith("ui.")) {
-                        applyPending();
-                        try {
-                            nativeReloadConfig();
-                        } catch (UnsatisfiedLinkError ignored) {
-                            /* read at the next start instead */
-                        }
-                    }
+                public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                    apply(o[1], on ? "1" : "0");
                 }
             });
-            row.addView(value, new android.widget.LinearLayout.LayoutParams(dp(150), -2));
-            rows.addView(row);
+            c.addView(toggle);
+            return;
         }
+
+        c.addView(words(o[2], 13, INK, true));
+        android.widget.LinearLayout line = new android.widget.LinearLayout(this);
+        final TextView[] chips = new TextView[choices.length];
+        for (int i = 0; i < choices.length; i++) {
+            final String[] pair = choices[i].split("=");
+            final TextView chip = words(pair[1], 12, INK, false);
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+            chip.setBackground(pair[0].equals(now)
+                    ? shape(PICKED, 10, BLUE) : shape(CHIP, 10, LINE));
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    for (TextView other : chips) {
+                        other.setBackground(shape(CHIP, 10, LINE));
+                    }
+                    chip.setBackground(shape(PICKED, 10, BLUE));
+                    apply(o[1], pair[0]);
+                }
+            });
+            android.widget.LinearLayout.LayoutParams cp =
+                    new android.widget.LinearLayout.LayoutParams(-2, -2);
+            cp.rightMargin = dp(6);
+            line.addView(chip, cp);
+            chips[i] = chip;
+        }
+        android.widget.HorizontalScrollView slide =
+                new android.widget.HorizontalScrollView(this);
+        slide.setHorizontalScrollBarEnabled(false);
+        slide.addView(line);
+        c.addView(slide, spaced(-1, -2, dp(6)));
     }
 
     private void closeMenu() {
         if (menu != null) {
             ((ViewGroup) menu.getParent()).removeView(menu);
             menu = null;
+            gear.setVisibility(View.VISIBLE);
+            if (!gamepadConnected) {
+                pad.setVisibility(View.VISIBLE);
+                showPad();
+            }
             hidePadLater();
         }
     }
