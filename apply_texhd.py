@@ -54,7 +54,7 @@ patch(GS,
 # ---- renderer side: load the KTX file instead of the PS2 picture ----------------
 LOADER = r'''#ifdef __ANDROID__
 constexpr const char *kHdFolder = "/sdcard/FatalFrame3/TextureHD/replacements";
-constexpr size_t kHdBudget = 384u * 1024u * 1024u; /* GPU bytes; then originals */
+constexpr size_t kHdBudget = 512u * 1024u * 1024u; /* GPU bytes; then originals */
 
 /* "hash-clut-bits_anything.ktx" -> "hash-clut-bits" */
 std::string ReiPanHdKey(const std::string &stem)
@@ -169,7 +169,7 @@ SDL_GPUTexture *ReiPanHdLoad(const std::string &path, size_t &gpu_bytes)
 
     uint32_t first = 0;
     while (first + 1 < levels &&
-           ((width >> first) > 1024 || (height >> first) > 1024))
+           ((width >> first) > 512 || (height >> first) > 512))
         first++;
     size_t total = 0;
     for (uint32_t i = first; i < levels; i++)
