@@ -67,7 +67,7 @@ static void ReiPan665Tick()
                 big++;
             }
         }
-        const bool ok = big >= 4 && big < cores &&
+        const bool ok = big >= 2 && big < cores &&
                         sched_setaffinity(0, sizeof(set), &set) == 0;
         SDL_Log("[665] %d cores, %d big, game thread %s", cores, big,
                          ok ? "pinned to big cores" : "not pinned");
@@ -145,7 +145,10 @@ if "ReiPanUkur" not in head:
 #include <SDL3/SDL_timer.h>
 enum { kUkurHantu, kUkurEfek, kUkurSalju, kUkurKain, kUkurRambut,
        kUkurIngame, kUkurGambar, kUkurRuang, kUkurBenda, kUkurKarakter,
-       kUkurBayang, kUkurAnimasi, kUkurCermin, kUkurCount };
+       kUkurBayang, kUkurAnimasi, kUkurCermin,
+       kUkurUrut, kUkurLampu, kUkurMatriks, kUkurMesh, kUkurMesh2, kUkurWarna,
+       kUkurCari, kUkurTekstur, kUkurKirim, kUkurEfekGbr, kUkurLangit, kUkurCine,
+       kUkurCount };
 extern unsigned long long g_ukur_ns[kUkurCount];
 struct ReiPanUkur
 {
@@ -171,6 +174,18 @@ POINTS = [
     ("src/ingame/map/MapCtrl.c", "static void MapDrawPlyrShadow(void)", "kUkurBayang"),
     ("src/graphics/game_model.c", "void GameModel::UpdateMatrix()", "kUkurAnimasi"),
     ("src/graphics/graph3d/gra3dMirror.c", "static void gra3dDrawMirrorView(", "kUkurCermin"),
+    ("src/ingame/map/MapPut.c", "static MAP_PUT *MapPutSort(void)", "kUkurUrut"),
+    ("src/ingame/map/MapPut.c", "static int MapPutSetLight(MAP_PUT *put)", "kUkurLampu"),
+    ("src/graphics/mmanage.c", "void ModelManager::SetMatrix(float *matrix)", "kUkurMatriks"),
+    ("src/reipan/rendering/reipan_graph3d.cpp", "void ReiPan_Graph3dDrawPresetMesh(SGDFILEHEADER *owner,", "kUkurMesh"),
+    ("src/reipan/rendering/reipan_graph3d.cpp", "void ReiPan_Graph3dDrawRuntimeMesh(SGDFILEHEADER *owner,", "kUkurMesh2"),
+    ("src/reipan/rendering/reipan_graph3d.cpp", "void BuildPresetVertexColors(RUNTIME_VERTEX_COLORS &colors,", "kUkurWarna"),
+    ("src/reipan/rendering/reipan_graph3d.cpp", "bool FindResidentPresetUnit(SGDFILEHEADER *owner,", "kUkurCari"),
+    ("src/reipan/rendering/reipan_graph3d.cpp", "const void *ResolveResidentTexture(SGDFILEHEADER *owner, const sceGsTex0 &tex0)", "kUkurTekstur"),
+    ("src/reipan/rendering/reipan_renderer.cpp", "int ReiPan_RendererDrawResidentMesh(unsigned int mesh_id,", "kUkurKirim"),
+    ("src/graphics/effect/effect.c", "void EffectDrawMain(u_int flag)", "kUkurEfekGbr"),
+    ("src/graphics/effect/effect_oth.c", "void EffSoraDraw(void)", "kUkurLangit"),
+    ("src/ingame/cine_film.c", "void CineDraw(void)", "kUkurCine"),
 ]
 for path, sig, which in POINTS:
     text = read(path)
@@ -215,6 +230,19 @@ static void UkurFrame()
                 g_ukur_ns[kUkurRuang] / per, g_ukur_ns[kUkurBenda] / per,
                 g_ukur_ns[kUkurKarakter] / per, g_ukur_ns[kUkurBayang] / per,
                 g_ukur_ns[kUkurAnimasi] / per, g_ukur_ns[kUkurCermin] / per);
+        SDL_Log("[ukur3] urut %.1f lampu %.1f matriks %.1f mesh %.1f mesh2 %.1f warna %.1f cari %.1f tekstur %.1f kirim %.1f efekgbr %.1f langit %.1f cine %.1f ms",
+                g_ukur_ns[kUkurUrut] / per,
+                g_ukur_ns[kUkurLampu] / per,
+                g_ukur_ns[kUkurMatriks] / per,
+                g_ukur_ns[kUkurMesh] / per,
+                g_ukur_ns[kUkurMesh2] / per,
+                g_ukur_ns[kUkurWarna] / per,
+                g_ukur_ns[kUkurCari] / per,
+                g_ukur_ns[kUkurTekstur] / per,
+                g_ukur_ns[kUkurKirim] / per,
+                g_ukur_ns[kUkurEfekGbr] / per,
+                g_ukur_ns[kUkurLangit] / per,
+                g_ukur_ns[kUkurCine] / per);
     }
     since = now;
     frames = 0;
