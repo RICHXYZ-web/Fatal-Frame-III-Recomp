@@ -140,8 +140,12 @@ H = "src/reipan/debug/reipan_assists.h"
 head = read(H)
 if "ReiPanUkur" not in head:
     write(H, head + '''
+#ifndef REIPAN_UKUR_H
+#define REIPAN_UKUR_H
 #include <SDL3/SDL_timer.h>
-enum { kUkurHantu, kUkurEfek, kUkurSalju, kUkurKain, kUkurRambut, kUkurCount };
+enum { kUkurHantu, kUkurEfek, kUkurSalju, kUkurKain, kUkurRambut,
+       kUkurIngame, kUkurGambar, kUkurRuang, kUkurBenda, kUkurKarakter,
+       kUkurBayang, kUkurAnimasi, kUkurCermin, kUkurCount };
 extern unsigned long long g_ukur_ns[kUkurCount];
 struct ReiPanUkur
 {
@@ -150,6 +154,7 @@ struct ReiPanUkur
     explicit ReiPanUkur(int w) : which(w), from(SDL_GetTicksNS()) {}
     ~ReiPanUkur() { g_ukur_ns[which] += SDL_GetTicksNS() - from; }
 };
+#endif
 ''')
 
 POINTS = [
@@ -158,6 +163,14 @@ POINTS = [
     ("src/graphics/effect/effect_oth.c", "void EffMapPartDraw(float rate, EFF_MAP_PART *mp)", "kUkurSalju"),
     ("src/graphics/motion/motion.c", "void ClothMotion::Calc(int collide)", "kUkurKain"),
     ("src/graphics/motion/motion.c", "void ShpPhysicsMotion::Calc()", "kUkurRambut"),
+    ("src/ingame/ingame.c", "int IngameMain(u_int skip)", "kUkurIngame"),
+    ("src/ingame/ingame.c", "void IngameDrawSub(u_int skip)", "kUkurGambar"),
+    ("src/ingame/map/MapDraw.c", "void MapDrawRooms(u_int flags)", "kUkurRuang"),
+    ("src/ingame/map/MapPut.c", "void MapPutDraw(u_int flags)", "kUkurBenda"),
+    ("src/ingame/map/MapCtrl.c", "void MapDrawChars(u_int skip)", "kUkurKarakter"),
+    ("src/ingame/map/MapCtrl.c", "static void MapDrawPlyrShadow(void)", "kUkurBayang"),
+    ("src/graphics/game_model.c", "void GameModel::UpdateMatrix()", "kUkurAnimasi"),
+    ("src/graphics/graph3d/gra3dMirror.c", "static void gra3dDrawMirrorView(", "kUkurCermin"),
 ]
 for path, sig, which in POINTS:
     text = read(path)
@@ -197,6 +210,11 @@ static void UkurFrame()
                 g_ukur_ns[kUkurHantu] / per, g_ukur_ns[kUkurEfek] / per,
                 g_ukur_ns[kUkurSalju] / per, g_ukur_ns[kUkurKain] / per,
                 g_ukur_ns[kUkurRambut] / per);
+        SDL_Log("[ukur2] ingame %.1f gambar %.1f ruang %.1f benda %.1f karakter %.1f bayang %.1f animasi %.1f cermin %.1f ms",
+                g_ukur_ns[kUkurIngame] / per, g_ukur_ns[kUkurGambar] / per,
+                g_ukur_ns[kUkurRuang] / per, g_ukur_ns[kUkurBenda] / per,
+                g_ukur_ns[kUkurKarakter] / per, g_ukur_ns[kUkurBayang] / per,
+                g_ukur_ns[kUkurAnimasi] / per, g_ukur_ns[kUkurCermin] / per);
     }
     since = now;
     frames = 0;

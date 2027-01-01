@@ -249,7 +249,6 @@ public class ReiPanActivity extends SDLActivity {
     private static final String OFF_ON = "0=Mati|1=Nyala";
     /* {tab, "section.key" in reipan.ini (or ui.* for our own), label, choices} */
     private static final String[][] OPTIONS = {
-            {"3", "ui.particles", "Kepadatan salju", "1=Penuh|2=Separuh|4=Seperempat"},
             {"0", "ui.minimap", "Mini map", "1=Dekat|2=Jauh|0=Mati"},
             {"0", "ui.minimap_size", "Ukuran mini map", "m=Sedang|s=Kecil|l=Besar"},
             {"0", "ui.minimap_alpha", "Opasitas mini map", "60=60%|40=40%|85=85%"},
@@ -434,8 +433,6 @@ public class ReiPanActivity extends SDLActivity {
 
     /* Penjelasan di bawah tiap pengaturan: {kunci, Indonesia, English}. */
     private static final String[][] HINTS = {
-        {"ui.particles", "Kurangi salju agar lebih ringan. Keluar lalu masuk lagi ke areanya.",
-                "Fewer snow particles. Leave the area and come back."},
         {"ui.minimap_size", "Lebar kotak peta.", "Width of the map box."},
         {"ui.minimap_alpha", "Makin kecil makin tembus pandang.", "Lower is more see-through."},
         {"ui.minimap", "Denah ruangan di kanan atas. Ketuk untuk membuka peta.",
@@ -801,7 +798,6 @@ public class ReiPanActivity extends SDLActivity {
                 apply("lighting.spotlights", "0".equals(extras) ? "fragment-all" : "vertex");
                 apply("render.smooth_2d", extras);
                 apply("ui.effects", extras);
-                apply("ui.particles", "0".equals(extras) ? "4" : "1");
                 showTab(2);
             }
         });
@@ -1221,7 +1217,7 @@ public class ReiPanActivity extends SDLActivity {
         @Override
         public void run() {
             try {
-                nativeSetParticles(Integer.parseInt(uiPrefs().getString("ui.particles", "1")));
+                nativeSetParticles(1); /* salju selalu penuh, juga bila dulu diatur lebih jarang */
             } catch (UnsatisfiedLinkError ignored) {
                 /* the native library is not loaded yet */
             }
