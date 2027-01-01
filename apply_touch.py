@@ -891,6 +891,91 @@ Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetCheat(JNIEnv *, jclass, jint
 ''')
 
 
+# ---- mini map: posisi pemain dan garis ruangan untuk overlay Java -------------
+# Dikumpulkan di thread game setiap frame, dibaca thread UI lewat JNI.
+patch(A, '#include "ingame/photo/finder_photo.h"',
+      '#include "ingame/map/MapLoad.h"\n'
+      '#include "ingame/map/RegDat.h"\n'
+      '#include <mutex>\n'
+      '#include "ingame/photo/finder_photo.h"')
+
+patch(A, 'void ReiPan_AssistsFrame(void)\n{\n',
+      '''#ifdef __ANDROID__
+constexpr int kMapRects = 128;
+static std::mutex g_map_lock;
+static float      g_map[4 + kMapRects * 8]; // x, z, heading, count, corners
+static int        g_map_size;
+
+static void MinimapFrame()
+{
+    float out[4 + kMapRects * 8];
+    int   count = 0;
+    PLYR_WRK *plyr = ReiPan_WarpInGame() ? ingame_wrk.plyr_wrk : nullptr;
+    const int area = plyr != nullptr ? GetPlyrAreaNo() : -1;
+    MAP_ROOM_DAT *dat =
+        area >= 0 ? MapLoadGetFreeMemAddr(MapLoadGetBuffID(area)) : nullptr;
+
+    for (int i = 0; dat != nullptr && i < REG_LIST_NUM; i++)
+    {
+        const int id = dat->reg_list[i];
+        if (id < 0 || RegDatGetTopAddr(id) == nullptr)
+        {
+            continue;
+        }
+        MB_OUT_RECT *rec = RegDatGetVecPtr(id, RECORD_TYPE_ROOM_OUTLINE);
+        const int    num = RegDatGetVecNum(id, RECORD_TYPE_ROOM_OUTLINE);
+        for (int j = 0; rec != nullptr && j < num && count < kMapRects;
+             j++, rec = RegDatNextVec(rec))
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                out[4 + count * 8 + k * 2]     = rec->vec[k][0];
+                out[4 + count * 8 + k * 2 + 1] = rec->vec[k][2];
+            }
+            count++;
+        }
+    }
+    std::lock_guard<std::mutex> hold(g_map_lock);
+    g_map_size = count > 0 ? 4 + count * 8 : 0;
+    if (count > 0)
+    {
+        out[0] = plyr->pos[0];
+        out[1] = plyr->pos[2];
+        out[2] = plyr->rot[1];
+        out[3] = (float)count;
+        std::memcpy(g_map, out, g_map_size * sizeof(float));
+    }
+}
+#endif
+
+void ReiPan_AssistsFrame(void)
+{
+#ifdef __ANDROID__
+    MinimapFrame();
+#endif
+''')
+
+with open(A, encoding="utf-8", newline="") as f:
+    t = f.read()
+if "nativeMinimap" not in t:
+    with open(A, "w", encoding="utf-8", newline="") as f:
+        f.write(t + '''
+#ifdef __ANDROID__
+extern "C" JNIEXPORT jint JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeMinimap(JNIEnv *env, jclass, jfloatArray out)
+{
+    std::lock_guard<std::mutex> hold(g_map_lock);
+    if (g_map_size == 0 || env->GetArrayLength(out) < g_map_size)
+    {
+        return 0;
+    }
+    env->SetFloatArrayRegion(out, 0, g_map_size, g_map);
+    return g_map_size;
+}
+#endif
+''')
+
+
 # ---- FPS / resolution line: hand the sizes to the Java overlay -----------------
 R = "src/reipan/rendering/reipan_renderer.cpp"
 patch(R,

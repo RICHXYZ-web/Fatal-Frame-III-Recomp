@@ -235,6 +235,7 @@ public class ReiPanActivity extends SDLActivity {
     private static native void nativeSetEffects(boolean on);
     private static native void nativeRequestSave();
     private static native boolean nativeCheat(int which);
+    private static native int nativeMinimap(float[] out);
     private static native void nativeSetCheat(int which, boolean on);
 
     /* True when the game started before it could read its folder. */
@@ -246,6 +247,7 @@ public class ReiPanActivity extends SDLActivity {
     private static final String OFF_ON = "0=Mati|1=Nyala";
     /* {tab, "section.key" in reipan.ini (or ui.* for our own), label, choices} */
     private static final String[][] OPTIONS = {
+            {"0", "ui.minimap", "Mini map", "1=Dekat|2=Jauh|0=Mati"},
         {"0", "ui.fps", "Overlay FPS", "1=Nyala|0=Mati"},
         {"0", "ui.minimal", "Isi overlay", "0=Lengkap|1=Hanya FPS"},
         {"0", "ui.corner", "Letak overlay", "0=Tengah atas|1=Kanan atas|2=Kiri atas"},
@@ -423,6 +425,8 @@ public class ReiPanActivity extends SDLActivity {
 
     /* Penjelasan di bawah tiap pengaturan: {kunci, Indonesia, English}. */
     private static final String[][] HINTS = {
+        {"ui.minimap", "Denah ruangan di kiri atas. Dekat atau Jauh mengatur zoom.",
+                "Room map at the top left. Near or Far sets the zoom."},
         {"ui.lang", "Bahasa untuk menu ini.",
                 "Language used by this menu."},
         {"ui.fps", "Menampilkan angka FPS di layar.",
@@ -1168,8 +1172,114 @@ public class ReiPanActivity extends SDLActivity {
         inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
     }
 
+    /* ---- mini map ---- */
+    private MiniMap miniMap;
+
+    private final Runnable miniMapTick = new Runnable() {
+        @Override
+        public void run() {
+            miniMap.refresh();
+            ui.postDelayed(this, 66);
+        }
+    };
+
+    private void startMiniMap() {
+        if (miniMap == null) {
+            miniMap = new MiniMap(this);
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(112), dp(112),
+                    Gravity.TOP | Gravity.LEFT);
+            p.leftMargin = getResources().getDisplayMetrics().widthPixels * 17 / 100;
+            p.topMargin = dp(8);
+            miniMap.setVisibility(View.GONE);
+            addContentView(miniMap, p);
+        }
+        ui.removeCallbacks(miniMapTick);
+        ui.post(miniMapTick);
+    }
+
+    /* Denah ruangan dilihat dari atas; arah hadap karakter selalu ke atas. */
+    private final class MiniMap extends View {
+        private final float[] data = new float[4 + 128 * 8];
+        private final android.graphics.Paint paint =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+        private float range = 1500f;
+
+        MiniMap(Context context) {
+            super(context);
+        }
+
+        void refresh() {
+            String mode = uiPrefs().getString("ui.minimap", "1");
+            int count = 0;
+            if (!"0".equals(mode) && menu == null && editor == null) {
+                try {
+                    count = nativeMinimap(data);
+                } catch (UnsatisfiedLinkError ignored) {
+                    /* the native library is not loaded yet */
+                }
+            }
+            range = "2".equals(mode) ? 3000f : 1500f;
+            setVisibility(count > 0 ? View.VISIBLE : View.GONE);
+            if (count > 0) {
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float mid = getWidth() / 2f, radius = mid - dp(2), scale = radius / range;
+            float px = data[0], pz = data[1];
+            float sin = (float) Math.sin(data[2]), cos = (float) Math.cos(data[2]);
+
+            path.reset();
+            path.addCircle(mid, mid, radius, android.graphics.Path.Direction.CW);
+            c.save();
+            c.clipPath(path);
+            c.drawColor(0x99000000);
+            for (int i = 0, n = (int) data[3]; i < n; i++) {
+                path.reset();
+                for (int k = 0; k < 4; k++) {
+                    float dx = data[4 + i * 8 + k * 2] - px, dz = data[5 + i * 8 + k * 2] - pz;
+                    float x = mid + (dx * cos - dz * sin) * scale;
+                    float y = mid - (dx * sin + dz * cos) * scale;
+                    if (k == 0) {
+                        path.moveTo(x, y);
+                    } else {
+                        path.lineTo(x, y);
+                    }
+                }
+                path.close();
+                paint.setStyle(android.graphics.Paint.Style.FILL);
+                paint.setColor(0x55C9B98A);
+                c.drawPath(path, paint);
+                paint.setStyle(android.graphics.Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1));
+                paint.setColor(0xFFC9B98A);
+                c.drawPath(path, paint);
+            }
+            c.restore();
+
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(2));
+            paint.setColor(0xFF9C8455);
+            c.drawCircle(mid, mid, radius, paint);
+
+            path.reset();
+            path.moveTo(mid, mid - dp(7));
+            path.lineTo(mid + dp(5), mid + dp(5));
+            path.lineTo(mid, mid + dp(2));
+            path.lineTo(mid - dp(5), mid + dp(5));
+            path.close();
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(0xFFE0483E);
+            c.drawPath(path, paint);
+        }
+    }
+
     @Override
     protected void onPause() {
+        ui.removeCallbacks(miniMapTick);
         ui.removeCallbacks(keepFullscreen);
         closeEditor();
         closeMenu();
@@ -1187,6 +1297,7 @@ public class ReiPanActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        startMiniMap();
         ui.removeCallbacks(keepFullscreen);
         ui.post(keepFullscreen);
         /* Back from the permission page: the log, settings and saves were
