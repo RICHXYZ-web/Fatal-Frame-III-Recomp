@@ -67,7 +67,7 @@ static void ReiPan665Tick()
                 big++;
             }
         }
-        const bool ok = big >= 2 && big < cores &&
+        const bool ok = big >= 4 && big < cores &&
                         sched_setaffinity(0, sizeof(set), &set) == 0;
         SDL_Log("[665] %d cores, %d big, game thread %s", cores, big,
                          ok ? "pinned to big cores" : "not pinned");
