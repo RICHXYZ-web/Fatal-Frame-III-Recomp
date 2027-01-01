@@ -359,6 +359,10 @@ public class ReiPanActivity extends SDLActivity {
             {"Menambah 100.000 poin untuk upgrade kamera (maksimum 999.999). Tekan saat sedang bermain.", "Adds 100,000 camera upgrade points (999,999 at most). Tap while a game is running."},
             {"Bekerja saat sedang bermain. Cheat nonaktif lagi setelah game ditutup.", "Works while a game is running. Cheats turn off when the game is closed."},
             {"Poin ditambahkan.", "Points added."},
+            {"Mode ringan (Snapdragon 665)", "Light mode (Snapdragon 665)"},
+            {"Skala 1x, tanpa anti-aliasing, anisotropic, dan efek distorsi. Gambar kurang tajam.", "1x scale, no anti-aliasing, anisotropic filtering or distortion effects. Less sharp."},
+            {"Kembalikan grafis standar", "Restore standard graphics"},
+            {"Skala 1.5x dengan anti-aliasing dan efek menyala.", "1.5x scale with anti-aliasing and effects on."},
             {"Pengaturan game dan audio diatur dari menu bawaan game.", "Game and audio settings are in the game's own menu."},
             {"Port Android oleh ", "Android port by "},
             {"\u2725  Atur tata letak sentuh", "\u2725  Edit touch layout"},
@@ -695,6 +699,13 @@ public class ReiPanActivity extends SDLActivity {
                     openEditor();
                 }
             });
+        } else if (tab == 2) {
+            preset("Mode ringan (Snapdragon 665)",
+                    "Skala 1x, tanpa anti-aliasing, anisotropic, dan efek distorsi. Gambar kurang tajam.",
+                    "1.0000", "1", "0");
+            preset("Kembalikan grafis standar",
+                    "Skala 1.5x dengan anti-aliasing dan efek menyala.",
+                    "1.5000", "2", "1");
         } else if (tab == 5) {
             rows.addView(words("Bekerja saat sedang bermain. Cheat nonaktif lagi setelah game ditutup.", 11, MUTED, false));
             cheat(0,
@@ -768,6 +779,25 @@ public class ReiPanActivity extends SDLActivity {
                 /* read at the next start instead */
             }
         }
+    }
+
+    /* One tap sets the graphics options that weigh most on the GPU. */
+    private void preset(String title, String hint, final String scale,
+            final String msaa, final String extras) {
+        action(title, hint, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                apply("render.mode", "native");
+                apply("render.scale", scale);
+                apply("render.msaa", msaa);
+                apply("render.anisotropy", "1");
+                apply("smoothing.extra_presents", "0");
+                apply("shadow.filter", "none");
+                apply("render.smooth_2d", extras);
+                apply("ui.effects", extras);
+                showTab(2);
+            }
+        });
     }
 
     /* A card with a switch for one cheat; the state lives in the native side. */
