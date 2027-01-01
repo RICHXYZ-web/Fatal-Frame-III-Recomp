@@ -256,3 +256,63 @@ static void UkurFrame()
     src = src.replace(anchor, body + anchor + "    UkurFrame();\n")
     write(A, '#include <SDL3/SDL_log.h>\n' + src)
     print("patched:", A, "ukur")
+
+# ---- distorsi hantu dan glow ruangan bisa diatur sendiri-sendiri -------------
+if "g_fx_distorsi" not in read(H):
+    write(H, read(H) + "\nextern int g_fx_distorsi, g_fx_glow;\n")
+
+if "g_fx_distorsi" not in read(A):
+    write(A, read(A) + """
+int g_fx_distorsi = 1, g_fx_glow = 1;
+
+#ifdef __ANDROID__
+#include <jni.h>
+extern "C" JNIEXPORT void JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetFx(JNIEnv *, jclass, jboolean distort, jboolean glow)
+{
+    g_fx_distorsi = distort ? 1 : 0;
+    g_fx_glow = glow ? 1 : 0;
+}
+#endif
+""")
+    print("patched:", A, "fx")
+
+
+def include_assists(text):
+    inc = '#include "reipan/debug/reipan_assists.h"'
+    return text if inc in text else text.replace("#include", inc + "\n#include", 1)
+
+
+# (file, fungsi pembungkus, panggilan gambar di dalamnya)
+DRAW = "ReiPan_RendererDrawTexturedTriangles2D("
+for path, func in [
+    ("src/graphics/effect/effect_obj.c", "static void MakePartsDeformPacket("),
+    ("src/graphics/effect/effect_oth.c", "static void EffDeformHostGrid("),
+    ("src/graphics/effect/effect_oth.c", "static void SetDeformFanJitter(int type, float rate, u_char alp)\n{"),
+    ("src/graphics/effect/effect_ene.c", "void EneDmgLargeHitMakePacket("),
+]:
+    text = read(path)
+    eol = "\r\n" if "\r\n" in text else "\n"
+    at = text.find("\n" + func.replace("\n", eol))
+    # definisi, bukan deklarasi
+    while at >= 0 and text.find(";", at) < text.find("{", at):
+        at = text.find("\n" + func.replace("\n", eol), at + 1)
+    call = text.find(DRAW, at)
+    if at < 0 or call < 0 or text.find(eol + "}", at) < call:
+        sys.exit("ERROR: panggilan gambar distorsi tidak ditemukan di %s (%s)" % (path, func))
+    if not text[:call].endswith("if (g_fx_distorsi) "):
+        text = text[:call] + "if (g_fx_distorsi) " + text[call:]
+        write(path, include_assists(text))
+        print("patched:", path, "distorsi")
+
+R = "src/reipan/rendering/reipan_renderer.cpp"
+text = read(R)
+mark = "if (!g_fx_glow) return;"
+if mark not in text:
+    at = text.find("\nvoid ReiPan_RendererDrawRoomGlow(const ReiPanRoomGlow *glow)")
+    brace = text.find("{", at)
+    if at < 0 or brace < 0:
+        sys.exit("ERROR: ReiPan_RendererDrawRoomGlow tidak ditemukan di " + R)
+    text = text[:brace + 1] + "\n    " + mark + text[brace + 1:]
+    write(R, include_assists(text))
+    print("patched:", R, "glow")

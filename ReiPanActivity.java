@@ -233,6 +233,7 @@ public class ReiPanActivity extends SDLActivity {
     /* ---- settings menu behind the gear ---- */
     private static native void nativeReloadConfig();
     private static native void nativeSetEffects(boolean on);
+    private static native void nativeSetFx(boolean distort, boolean glow);
     private static native void nativeRequestSave();
     private static native boolean nativeCheat(int which);
     private static native int nativeMinimap(float[] out);
@@ -259,7 +260,8 @@ public class ReiPanActivity extends SDLActivity {
         {"2", "render.scale", "Skala resolusi", "1.0000=1x|1.2500=1.25x|1.5000=1.5x|2.0000=2x"},
         {"2", "grade.brightness", "Kecerahan", "1.000=1.0|1.250=1.25|1.500=1.5|1.750=1.75"},
         {"2", "grade.contrast", "Kontras", "0.900=0.9|1.000=1.0|1.100=1.1"},
-        {"3", "ui.effects", "Efek distorsi hantu & glow", "1=Nyala|0=Mati"},
+        {"3", "ui.fx_distort", "Distorsi hantu", "1=Nyala|0=Mati"},
+        {"3", "ui.fx_glow", "Glow (pendar) ruangan", "1=Nyala|0=Mati"},
         {"3", "render.msaa", "Anti-aliasing", "1=Mati|2=2x|4=4x"},
         {"3", "render.anisotropy", "Anisotropic", "1=Mati|4=4x|8=8x|16=16x"},
         {"3", "render.smooth_2d", "Haluskan 2D", OFF_ON},
@@ -277,6 +279,11 @@ public class ReiPanActivity extends SDLActivity {
         {"5", "over_shoulder_camera.sensitivity", "Sensitivitas", "0.50=0.5x|1.00=1x|1.50=1.5x|2.00=2x"},
         {"5", "over_shoulder_camera.fov", "Sudut pandang", "50.0=50|60.0=60|70.0=70|80.0=80"},
     };
+
+    /* Until it is set, each effect follows the old combined switch. */
+    private boolean fx(String key) {
+        return !"0".equals(uiPrefs().getString(key, uiPrefs().getString("ui.effects", "1")));
+    }
 
     private android.content.SharedPreferences uiPrefs() {
         return getSharedPreferences("ui", Context.MODE_PRIVATE);
@@ -363,6 +370,8 @@ public class ReiPanActivity extends SDLActivity {
             {"Mode ringan (Snapdragon 665)", "Light mode (Snapdragon 665)"},
             {"Skala 1x, tanpa anti-aliasing, anisotropic, dan efek distorsi. Gambar kurang tajam.", "1x scale, no anti-aliasing, anisotropic filtering or distortion effects. Less sharp."},
             {"Kembalikan grafis standar", "Restore standard graphics"},
+            {"Distorsi hantu", "Ghost distortion"},
+            {"Glow (pendar) ruangan", "Room glow"},
             {"Skala 1.5x dengan anti-aliasing dan efek menyala.", "1.5x scale with anti-aliasing and effects on."},
             {"Pengaturan game dan audio diatur dari menu bawaan game.", "Game and audio settings are in the game's own menu."},
             {"Port Android oleh ", "Android port by "},
@@ -453,8 +462,10 @@ public class ReiPanActivity extends SDLActivity {
                 "Makes the game picture brighter."},
         {"grade.contrast", "Mengatur beda antara bagian terang dan gelap.",
                 "Sets the difference between light and dark areas."},
-        {"ui.effects", "Mati menghilangkan distorsi hantu dan pendar ruangan. Bisa membantu FPS.",
-                "Off removes ghost distortion and room glow. May help FPS."},
+        {"ui.fx_distort", "Mati menghilangkan distorsi layar, termasuk dari hantu. Bisa membantu FPS.",
+                "Off removes screen distortion, including from ghosts. May help FPS."},
+        {"ui.fx_glow", "Mati menghilangkan pendar cahaya ruangan. Bisa membantu FPS.",
+                "Off removes the room glow. May help FPS."},
         {"render.msaa", "Menghaluskan tepi objek. Makin tinggi makin berat.",
                 "Smooths object edges. Higher values cost more."},
         {"render.anisotropy", "Mempertajam lantai dan dinding yang dilihat menyamping.",
@@ -797,7 +808,8 @@ public class ReiPanActivity extends SDLActivity {
                 /* light: GPU per pixel, so the CPU no longer computes it */
                 apply("lighting.spotlights", "0".equals(extras) ? "fragment-all" : "vertex");
                 apply("render.smooth_2d", extras);
-                apply("ui.effects", extras);
+                apply("ui.fx_distort", extras);
+                apply("ui.fx_glow", extras);
                 showTab(2);
             }
         });
@@ -839,6 +851,9 @@ public class ReiPanActivity extends SDLActivity {
         final String[] choices = o[3].split("\\|");
         String now = (ui ? uiPrefs() : pendingPrefs()).getString(o[1],
                 ui ? choices[0].split("=")[0] : current.get(o[1]));
+        if (o[1].startsWith("ui.fx_")) {
+            now = fx(o[1]) ? "1" : "0";
+        }
         android.widget.LinearLayout c = card();
 
         if (o[3].equals(OFF_ON) || o[3].equals("1=Nyala|0=Mati")) {
@@ -1002,7 +1017,9 @@ public class ReiPanActivity extends SDLActivity {
         public void run() {
             try {
                 nativeStats(stats);
-                nativeSetEffects(!"0".equals(uiPrefs().getString("ui.effects", "1")));
+                /* the old combined switch stays on; the two below decide */
+                nativeSetEffects(true);
+                nativeSetFx(fx("ui.fx_distort"), fx("ui.fx_glow"));
                 long now = SystemClock.elapsedRealtimeNanos();
                 if (lastStatsNs != 0 && stats[1] > 0) {
                     double fps = (stats[0] - lastFrames) * 1e9 / (now - lastStatsNs);
