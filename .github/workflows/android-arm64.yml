@@ -128,6 +128,11 @@ jobs:
           test -f apply_perf.py || { echo "apply_perf.py tidak ada di root repo"; exit 1; }
           python3 apply_perf.py
 
+      - name: Optimasi Snapdragon 665
+        run: |
+          test -f apply_665.py || { echo "apply_665.py tidak ada di root repo"; exit 1; }
+          python3 apply_665.py
+
       - name: HD texture pack
         run: |
           test -f apply_texhd.py || { echo "apply_texhd.py tidak ada di root repo"; exit 1; }
