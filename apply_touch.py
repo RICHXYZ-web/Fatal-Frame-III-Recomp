@@ -693,33 +693,40 @@ patch(O,
         [] { return ReiPan_AssistsUnlockAll() != 0; },
         [](bool value) { ReiPan_AssistsSetUnlockAll(value ? 1 : 0); }));
 
-    rows.push_back(Action(
-        "Full health",
-        Fixed("Fills the current character's health to its maximum. Works "
-              "in a game; nothing happens on the title screen."),
-        "Heal", [] {
-            PLYR_WRK *plyr = ingame_wrk.plyr_wrk;
-            if (plyr != nullptr)
-            {
-                PlyrSetHp(plyr, PlyrGetHpMax(plyr));
-            }
-        }));
+    rows.push_back(Toggle(
+        "Infinite health",
+        Fixed("Every player is put back to full HP at the start of every frame. Hits still play their reaction."),
+        [] { return ReiPan_Cheat(kCheatHealth) != 0; },
+        [](bool value) { ReiPan_SetCheat(kCheatHealth, value ? 1 : 0); }));
+
+    rows.push_back(Toggle(
+        "Infinite flashes",
+        Fixed("The flash count is refilled every frame."),
+        [] { return ReiPan_Cheat(kCheatFlash) != 0; },
+        [](bool value) { ReiPan_SetCheat(kCheatFlash, value ? 1 : 0); }));
+
+    rows.push_back(Toggle(
+        "Infinite film",
+        Fixed("Every film is kept at the most the camera can carry."),
+        [] { return ReiPan_Cheat(kCheatFilm) != 0; },
+        [](bool value) { ReiPan_SetCheat(kCheatFilm, value ? 1 : 0); }));
+
+    rows.push_back(Toggle(
+        "Infinite healing items",
+        Fixed("The healing items are kept at the most one player can hold."),
+        [] { return ReiPan_Cheat(kCheatItems) != 0; },
+        [](bool value) { ReiPan_SetCheat(kCheatItems, value ? 1 : 0); }));
+
+    rows.push_back(Toggle(
+        "Sekali foto",
+        Fixed("Hantu kalah dalam satu foto yang mengenainya. Matikan kalau ada adegan cerita yang macet."),
+        [] { return ReiPan_Cheat(kCheatOneShot) != 0; },
+        [](bool value) { ReiPan_SetCheat(kCheatOneShot, value ? 1 : 0); }));
 
     rows.push_back(Action(
-        "Fill films and items",
-        Fixed("Sets the camera films and the healing and candle items of the "
-              "current character to the most they can hold. Keys and story "
-              "items are left alone."),
-        "Fill", [] {
-            for (short id = 0; id < ITEM_NUM; id++)
-            {
-                const ITEM_DAT &dat = item_dat[id];
-                if (dat.type & (ITEM_TYPE_FILM | ITEM_TYPE_HP | ITEM_TYPE_CONSUME))
-                {
-                    ItemSetNum(id, dat.max, 0);
-                }
-            }
-        }));
+        "Camera points",
+        Fixed("Adds 100,000 points to spend on the camera upgrades (the most the game holds is 999,999). Works once a game is running."),
+        "Add", [] { ReiPan_CheatAddPoints(); }));
 
     return page;
 }
@@ -730,6 +737,158 @@ void BuildPages()
 patch(O,
       "    g_opt.pages.push_back(CameraPage());\n",
       "    g_opt.pages.push_back(CameraPage());\n    g_opt.pages.push_back(CheatsPage());\n")
+
+
+# ---- cheat yang berjalan setiap frame ------------------------------------------
+H = "src/reipan/debug/reipan_assists.h"
+patch(H, 'void ReiPan_AssistsSetUnlockAll(int on);\n',
+      'void ReiPan_AssistsSetUnlockAll(int on);\n\n'
+      'enum ReiPanCheat { kCheatHealth, kCheatFlash, kCheatFilm, kCheatItems,\n'
+      '                   kCheatOneShot, kCheatCount };\n'
+      'int  ReiPan_Cheat(int which);\n'
+      'void ReiPan_SetCheat(int which, int on);\n'
+      'void ReiPan_CheatAddPoints(void);\n')
+
+A = "src/reipan/debug/reipan_assists.cpp"
+patch(A, '#include "ingame/photo/finder_photo.h"',
+      '#include "ingame/plyr/player.h"\n'
+      '#include "ingame/item/prg/item.h"\n'
+      '#include "ingame/photo/finder_photo.h"')
+patch(A, 'void ReiPan_AssistsFrame(void)\n{\n',
+      '''static bool g_cheat[kCheatCount];
+
+static void CheatsFrame()
+{
+    if (!ReiPan_WarpInGame())
+    {
+        return;
+    }
+    PLYR_WRK *plyr = ingame_wrk.plyr_wrk;
+    if (plyr == nullptr)
+    {
+        return;
+    }
+    if (g_cheat[kCheatHealth])
+    {
+        PlyrSetHp(plyr, PlyrGetHpMax(plyr));
+    }
+    if (g_cheat[kCheatFlash])
+    {
+        GetPlyrWrk(0)->flash_num = PlyrFlashNumByLv(0xff);
+    }
+    for (short id = 0; id < ITEM_NUM; id++)
+    {
+        const ITEM_DAT &dat = item_dat[id];
+        if ((g_cheat[kCheatFilm] && (dat.type & ITEM_TYPE_FILM)) ||
+            (g_cheat[kCheatItems] && (dat.type & ITEM_TYPE_HP)))
+        {
+            ItemSetNum(id, dat.max, 0);
+        }
+    }
+}
+
+int ReiPan_Cheat(int which)
+{
+    return g_cheat[which];
+}
+
+void ReiPan_SetCheat(int which, int on)
+{
+    g_cheat[which] = on != 0;
+    ReiPan_LogPrintf("[cheat] %d %s\\\\n", which, on ? "on" : "off");
+}
+
+void ReiPan_CheatAddPoints(void)
+{
+    if (ReiPan_WarpInGame())
+    {
+        IngameWrkAddPoint(100000);
+    }
+}
+
+void ReiPan_AssistsFrame(void)
+{
+    CheatsFrame();
+''')
+
+E = "src/ingame/enemy/ene_main.c"
+patch(E, 'static void EneHpCtrl(ENE_WRK *ene)\n{\n',
+      'static void EneHpCtrl(ENE_WRK *ene)\n{\n'
+      '    /* cheat "Sekali foto": damage yang masuk menghabiskan HP */\n'
+      '    if ((ene->flags & 0x20000) != 0 && ReiPan_Cheat(kCheatOneShot))\n'
+      '    {\n'
+      '        ene->dmg = ene->hp;\n'
+      '    }\n')
+with open(E, encoding="utf-8", newline="") as f:
+    t = f.read()
+if 'reipan_assists.h' not in t:
+    with open(E, "w", encoding="utf-8", newline="") as f:
+        f.write(t.replace('#include', '#include "reipan/debug/reipan_assists.h"\n#include', 1))
+
+
+# ---- tab Cheat di menu gerigi (Java) -------------------------------------------
+# Dipanggil dari thread UI: nilainya atomic, dan pekerjaan di game dilakukan
+# oleh thread game pada frame berikutnya.
+patch(A, 'static bool g_cheat[kCheatCount];\n',
+      '#include <atomic>\n'
+      'static std::atomic<bool> g_cheat[kCheatCount];\n'
+      'static std::atomic<int>  g_unlock_wanted{-1};\n'
+      'static std::atomic<int>  g_points_wanted{0};\n')
+
+patch(A, 'static void CheatsFrame()\n{\n',
+      '''static void CheatsFrame()
+{
+    const int unlock = g_unlock_wanted.exchange(-1);
+    if (unlock >= 0)
+    {
+        ReiPan_AssistsSetUnlockAll(unlock);
+    }
+''')
+
+patch(A, '    PLYR_WRK *plyr = ingame_wrk.plyr_wrk;\n    if (plyr == nullptr)\n    {\n        return;\n    }\n',
+      '    PLYR_WRK *plyr = ingame_wrk.plyr_wrk;\n    if (plyr == nullptr)\n    {\n        return;\n    }\n'
+      '    for (int n = g_points_wanted.exchange(0); n > 0; n--)\n    {\n'
+      '        IngameWrkAddPoint(100000);\n    }\n')
+
+with open(A, encoding="utf-8", newline="") as f:
+    t = f.read()
+if "nativeSetCheat" not in t:
+    with open(A, "w", encoding="utf-8", newline="") as f:
+        f.write(t + '''
+#ifdef __ANDROID__
+#include <jni.h>
+
+// 0..kCheatCount-1: the cheats; kCheatCount: unlock everything; then: points.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeCheat(JNIEnv *, jclass, jint which)
+{
+    if (which >= 0 && which < kCheatCount)
+    {
+        return g_cheat[which].load();
+    }
+    const int wanted = g_unlock_wanted.load();
+    return which == kCheatCount && (wanted >= 0 ? wanted != 0 : ReiPan_AssistsUnlockAll() != 0);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetCheat(JNIEnv *, jclass, jint which,
+                                                          jboolean on)
+{
+    if (which >= 0 && which < kCheatCount)
+    {
+        g_cheat[which] = on != 0;
+    }
+    else if (which == kCheatCount)
+    {
+        g_unlock_wanted = on != 0;
+    }
+    else if (which == kCheatCount + 1)
+    {
+        g_points_wanted++;
+    }
+}
+#endif
+''')
 
 
 # ---- FPS / resolution line: hand the sizes to the Java overlay -----------------

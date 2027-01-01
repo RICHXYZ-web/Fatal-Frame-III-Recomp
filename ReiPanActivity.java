@@ -234,6 +234,8 @@ public class ReiPanActivity extends SDLActivity {
     private static native void nativeReloadConfig();
     private static native void nativeSetEffects(boolean on);
     private static native void nativeRequestSave();
+    private static native boolean nativeCheat(int which);
+    private static native void nativeSetCheat(int which, boolean on);
 
     /* True when the game started before it could read its folder. */
     private boolean startedWithoutAccess;
@@ -336,7 +338,23 @@ public class ReiPanActivity extends SDLActivity {
             {"\uD83D\uDCBE  Simpan di mana saja", "\uD83D\uDCBE  Save anywhere"},
             {"Tidak bisa saat ada hantu atau adegan cerita", "Not available near ghosts or during story scenes"},
             {"Membuka menu simpan.", "Opening the save menu."},
-            {"Pengaturan game, audio, dan cheat diatur dari menu bawaan game.", "Game, audio and cheat settings are in the game's own menu."},
+            {"HP tak terbatas", "Infinite health"},
+            {"Flash tak terbatas", "Infinite flashes"},
+            {"Film tak terbatas", "Infinite film"},
+            {"Item penyembuh tak terbatas", "Infinite healing items"},
+            {"Sekali foto", "One-shot ghosts"},
+            {"Buka semua", "Unlock everything"},
+            {"HP diisi penuh terus-menerus. Reaksi terkena pukulan tetap muncul.", "Health is refilled all the time. Hit reactions still play."},
+            {"Jumlah flash kamera diisi ulang terus.", "The camera flash count keeps being refilled."},
+            {"Semua jenis film dijaga pada jumlah maksimum.", "Every film type is kept at its maximum."},
+            {"Item pemulih HP dijaga pada jumlah maksimum.", "Healing items are kept at their maximum."},
+            {"Hantu kalah dalam satu foto yang mengenainya. Matikan kalau adegan cerita macet.", "A ghost falls to one photo that hits it. Turn off if a story scene gets stuck."},
+            {"Membuka semua kesulitan, kostum, aksesori, lensa, misi, dan galeri. Yang sudah terbuka tetap ada di save.", "Opens every difficulty, costume, accessory, lens, mission and gallery. A save keeps what was opened."},
+            {"Tambah poin kamera", "Add camera points"},
+            {"Menambah 100.000 poin untuk upgrade kamera (maksimum 999.999). Tekan saat sedang bermain.", "Adds 100,000 camera upgrade points (999,999 at most). Tap while a game is running."},
+            {"Bekerja saat sedang bermain. Cheat nonaktif lagi setelah game ditutup.", "Works while a game is running. Cheats turn off when the game is closed."},
+            {"Poin ditambahkan.", "Points added."},
+            {"Pengaturan game dan audio diatur dari menu bawaan game.", "Game and audio settings are in the game's own menu."},
             {"Port Android oleh ", "Android port by "},
             {"\u2725  Atur tata letak sentuh", "\u2725  Edit touch layout"},
             {"Letak, ukuran, opasitas, dan tema", "Position, size, opacity and theme"},
@@ -477,12 +495,12 @@ public class ReiPanActivity extends SDLActivity {
     private static final int LINE = 0xFFDCE3EE, PICKED = 0xFFD6E4FA;
 
     private static final String[] RAIL = {"\u2630", "\uD83D\uDDA5", "\u26A1",
-            "\uD83D\uDD27", "\uD83C\uDFAE"};
-    private static final String[] TITLES = {"Menu", "Layar", "Grafis", "Overlay", "Kontrol"};
+            "\uD83D\uDD27", "\uD83C\uDFAE", "\u2605"};
+    private static final String[] TITLES = {"Menu", "Layar", "Grafis", "Overlay", "Kontrol", "Cheat"};
     /* which OPTIONS groups each rail tab shows */
     private static final String[] LANGUAGE =
             {"9", "ui.lang", "Bahasa / Language", "id=Indonesia|en=English"};
-    private static final String[][] GROUPS_OF_TAB = {{}, {"2"}, {"3"}, {"0"}, {"4", "5"}};
+    private static final String[][] GROUPS_OF_TAB = {{}, {"2"}, {"3"}, {"0"}, {"4", "5"}, {}};
 
     private android.graphics.drawable.GradientDrawable shape(int fill, int radius, int border) {
         android.graphics.drawable.GradientDrawable d =
@@ -655,7 +673,7 @@ public class ReiPanActivity extends SDLActivity {
                     }
                 }
             });
-            rows.addView(words(tr("Pengaturan game, audio, dan cheat diatur dari menu bawaan game.")
+            rows.addView(words(tr("Pengaturan game dan audio diatur dari menu bawaan game.")
                     + (CREATOR.isEmpty() ? "" : "\n" + tr("Port Android oleh ") + CREATOR), 11, MUTED, false),
                     spaced(-1, -2, dp(10)));
             option(LANGUAGE, new java.util.HashMap<String, String>());
@@ -666,6 +684,40 @@ public class ReiPanActivity extends SDLActivity {
                 public void onClick(View v) {
                     closeMenu();
                     openEditor();
+                }
+            });
+        } else if (tab == 5) {
+            rows.addView(words("Bekerja saat sedang bermain. Cheat nonaktif lagi setelah game ditutup.", 11, MUTED, false));
+            cheat(0,
+                    "HP tak terbatas",
+                    "HP diisi penuh terus-menerus. Reaksi terkena pukulan tetap muncul.");
+            cheat(1,
+                    "Flash tak terbatas",
+                    "Jumlah flash kamera diisi ulang terus.");
+            cheat(2,
+                    "Film tak terbatas",
+                    "Semua jenis film dijaga pada jumlah maksimum.");
+            cheat(3,
+                    "Item penyembuh tak terbatas",
+                    "Item pemulih HP dijaga pada jumlah maksimum.");
+            cheat(4,
+                    "Sekali foto",
+                    "Hantu kalah dalam satu foto yang mengenainya. Matikan kalau adegan cerita macet.");
+            cheat(5,
+                    "Buka semua",
+                    "Membuka semua kesulitan, kostum, aksesori, lensa, misi, dan galeri. Yang sudah terbuka tetap ada di save.");
+            action("Tambah poin kamera",
+                    "Menambah 100.000 poin untuk upgrade kamera (maksimum 999.999). Tekan saat sedang bermain.",
+                    new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    try {
+                        nativeSetCheat(6, true);
+                        Toast.makeText(ReiPanActivity.this, tr("Poin ditambahkan."),
+                                Toast.LENGTH_SHORT).show();
+                    } catch (UnsatisfiedLinkError ignored) {
+                        /* the native library is not loaded yet */
+                    }
                 }
             });
         }
@@ -707,6 +759,36 @@ public class ReiPanActivity extends SDLActivity {
                 /* read at the next start instead */
             }
         }
+    }
+
+    /* A card with a switch for one cheat; the state lives in the native side. */
+    private void cheat(final int which, String title, String hint) {
+        android.widget.LinearLayout c = card();
+        c.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.LinearLayout label = new android.widget.LinearLayout(this);
+        label.setOrientation(android.widget.LinearLayout.VERTICAL);
+        label.addView(words(title, 13, INK, true));
+        label.addView(words(hint, 11, MUTED, false));
+        c.addView(label, new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
+        android.widget.Switch toggle = new android.widget.Switch(this);
+        try {
+            toggle.setChecked(nativeCheat(which));
+        } catch (UnsatisfiedLinkError ignored) {
+            /* the native library is not loaded yet */
+        }
+        toggle.setOnCheckedChangeListener(
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                try {
+                    nativeSetCheat(which, on);
+                } catch (UnsatisfiedLinkError ignored) {
+                    /* the native library is not loaded yet */
+                }
+            }
+        });
+        c.addView(toggle);
     }
 
     /* One card per setting: a switch for on/off, otherwise a row of chips. */
