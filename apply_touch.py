@@ -1043,6 +1043,51 @@ patch(A, '        out[2] = plyr->rot[1];\n',
       '        out[2] = dx * dx + dz * dz > 0.01f ? std::atan2(dx, dz) : plyr->rot[1];\n')
 
 
+# ---- kepadatan salju (partikel peta) ------------------------------------------
+patch(H, 'int  ReiPan_MapTap(int can_open);',
+      'int  ReiPan_ParticleDiv(void);\n'
+      'int  ReiPan_MapTap(int can_open);')
+patch(A, 'void ReiPan_AssistsFrame(void)\n{\n',
+      '''static std::atomic<int> g_particle_div{1};
+
+int ReiPan_ParticleDiv(void)
+{
+    return g_particle_div.load();
+}
+
+void ReiPan_AssistsFrame(void)
+{
+''')
+with open(A, encoding="utf-8", newline="") as f:
+    t = f.read()
+if "nativeSetParticles" not in t:
+    with open(A, "w", encoding="utf-8", newline="") as f:
+        f.write(t + '''
+#ifdef __ANDROID__
+extern "C" JNIEXPORT void JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetParticles(JNIEnv *, jclass, jint divisor)
+{
+    g_particle_div = divisor > 1 ? divisor : 1;
+}
+#endif
+''')
+
+S = "src/graphics/effect/effect_oth.c"
+patch(S, '    if (num < 1)\n        return 0;\n    memset(mp, 0, sizeof(*mp));',
+      '    if (num < 1)\n        return 0;\n'
+      '    if (type < 2)\n'
+      '    {\n'
+      '        const int div = ReiPan_ParticleDiv();\n'
+      '        num = (num + div - 1) / div;\n'
+      '    }\n'
+      '    memset(mp, 0, sizeof(*mp));')
+with open(S, encoding="utf-8", newline="") as f:
+    t = f.read()
+if 'reipan_assists.h' not in t:
+    with open(S, "w", encoding="utf-8", newline="") as f:
+        f.write(t.replace('#include', '#include "reipan/debug/reipan_assists.h"\n#include', 1))
+
+
 # ---- satu file log saja -------------------------------------------------------
 # reipan.log ditimpa setiap game dibuka (juga kalau sudah mencapai 4 MB);
 # tidak ada lagi reipan.1.log dan seterusnya.
