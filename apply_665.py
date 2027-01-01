@@ -132,3 +132,81 @@ cm = read("CMakeLists.txt")
 if "REIPAN_665" not in cm:
     write("CMakeLists.txt", cm + CMAKE)
     print("patched: CMakeLists.txt")
+
+# ---- pengukur waktu ("[ukur]" di reipan.log) ---------------------------------
+# Tiap 2 detik saat bermain: nomor area, fps, dan rata-rata ms per frame untuk
+# tiap bagian.  Angkanya bisa tumpang tindih (salju termasuk di dalam efek).
+H = "src/reipan/debug/reipan_assists.h"
+head = read(H)
+if "ReiPanUkur" not in head:
+    write(H, head + '''
+#include <SDL3/SDL_timer.h>
+enum { kUkurHantu, kUkurEfek, kUkurSalju, kUkurKain, kUkurRambut, kUkurCount };
+extern unsigned long long g_ukur_ns[kUkurCount];
+struct ReiPanUkur
+{
+    int which;
+    unsigned long long from;
+    explicit ReiPanUkur(int w) : which(w), from(SDL_GetTicksNS()) {}
+    ~ReiPanUkur() { g_ukur_ns[which] += SDL_GetTicksNS() - from; }
+};
+''')
+
+POINTS = [
+    ("src/ingame/enemy/ene_main.c", "void EnemyMain(void)", "kUkurHantu"),
+    ("src/graphics/effect/effect.c", "void EffectControl(int no)", "kUkurEfek"),
+    ("src/graphics/effect/effect_oth.c", "void EffMapPartDraw(float rate, EFF_MAP_PART *mp)", "kUkurSalju"),
+    ("src/graphics/motion/motion.c", "void ClothMotion::Calc(int collide)", "kUkurKain"),
+    ("src/graphics/motion/motion.c", "void ShpPhysicsMotion::Calc()", "kUkurRambut"),
+]
+for path, sig, which in POINTS:
+    text = read(path)
+    mark = "ReiPanUkur ukur_(%s);" % which
+    if mark in text:
+        continue
+    at = text.find("\n" + sig)
+    brace = text.find("{", at)
+    if at < 0 or brace < 0:
+        sys.exit("ERROR: %s tidak ditemukan di %s" % (sig, path))
+    text = text[:brace + 1] + "\n    " + mark + text[brace + 1:]
+    if '#include "reipan/debug/reipan_assists.h"' not in text:
+        text = text.replace("#include", '#include "reipan/debug/reipan_assists.h"\n#include', 1)
+    write(path, text)
+    print("patched:", path, which)
+
+src = read(A)
+if "g_ukur_ns" not in src:
+    anchor = "void ReiPan_AssistsFrame(void)\n{\n"
+    body = '''unsigned long long g_ukur_ns[kUkurCount];
+
+static void UkurFrame()
+{
+    static unsigned long long since;
+    static int frames;
+    const unsigned long long now = SDL_GetTicksNS();
+    frames++;
+    if (now - since < 2000000000ULL)
+    {
+        return;
+    }
+    if (since != 0 && ReiPan_WarpInGame() && ingame_wrk.plyr_wrk != nullptr)
+    {
+        const double per = 1.0e6 * frames;
+        SDL_Log("[ukur] area %d | %.1f fps | hantu %.1f efek %.1f salju %.1f kain %.1f rambut %.1f ms",
+                (int)GetPlyrAreaNo(), frames * 1.0e9 / (double)(now - since),
+                g_ukur_ns[kUkurHantu] / per, g_ukur_ns[kUkurEfek] / per,
+                g_ukur_ns[kUkurSalju] / per, g_ukur_ns[kUkurKain] / per,
+                g_ukur_ns[kUkurRambut] / per);
+    }
+    since = now;
+    frames = 0;
+    for (int i = 0; i < kUkurCount; i++)
+    {
+        g_ukur_ns[i] = 0;
+    }
+}
+
+'''
+    src = src.replace(anchor, body + anchor + "    UkurFrame();\n")
+    write(A, '#include <SDL3/SDL_log.h>\n' + src)
+    print("patched:", A, "ukur")
