@@ -1031,6 +1031,18 @@ if 'reipan_assists.h' not in t:
         f.write(t.replace('#include', '#include "reipan/debug/reipan_assists.h"\n#include', 1))
 
 
+# ---- mini map: arah mengikuti kamera (analog kanan), bukan badan karakter -----
+patch(A, '#include "ingame/map/MapLoad.h"\n',
+      '#include "graphics/graph3d/gra3d.h"\n'
+      '#include "ingame/map/MapLoad.h"\n'
+      '#include <cmath>\n')
+patch(A, '        out[2] = plyr->rot[1];\n',
+      '        const float *eye = gra3dcamGetPosition();\n'
+      '        const float *aim = gra3dcamGetTarget();\n'
+      '        const float dx = aim[0] - eye[0], dz = aim[2] - eye[2];\n'
+      '        out[2] = dx * dx + dz * dz > 0.01f ? std::atan2(dx, dz) : plyr->rot[1];\n')
+
+
 # ---- satu file log saja -------------------------------------------------------
 # reipan.log ditimpa setiap game dibuka (juga kalau sudah mencapai 4 MB);
 # tidak ada lagi reipan.1.log dan seterusnya.

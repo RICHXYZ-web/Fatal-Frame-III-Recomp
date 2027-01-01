@@ -1184,7 +1184,7 @@ public class ReiPanActivity extends SDLActivity {
         @Override
         public void run() {
             miniMap.refresh();
-            ui.postDelayed(this, 66);
+            ui.postDelayed(this, 16);
         }
     };
 
@@ -1220,6 +1220,30 @@ public class ReiPanActivity extends SDLActivity {
         private final android.graphics.Path[] room = new android.graphics.Path[128];
         private float range = 300f;
         private int opacity = 60;
+        private float shownX, shownZ, shownAngle;
+        private long shownAt;
+
+        /* Game hanya 30 fps: geser sedikit demi sedikit di tiap frame layar. */
+        private void smooth() {
+            long now = android.os.SystemClock.uptimeMillis();
+            float dx = data[0] - shownX, dz = data[1] - shownZ;
+            if (now - shownAt > 200 || dx * dx + dz * dz > 200f * 200f) {
+                shownX = data[0];
+                shownZ = data[1];
+                shownAngle = data[2];
+            } else {
+                float k = 1f - (float) Math.exp(-(now - shownAt) / 50.0);
+                double turn = data[2] - shownAngle;
+                turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+                shownX += dx * k;
+                shownZ += dz * k;
+                shownAngle += (float) turn * k;
+            }
+            shownAt = now;
+            data[0] = shownX;
+            data[1] = shownZ;
+            data[2] = shownAngle;
+        }
 
         MiniMap(Context context) {
             super(context);
@@ -1254,6 +1278,7 @@ public class ReiPanActivity extends SDLActivity {
             }
             setVisibility(count > 0 ? View.VISIBLE : View.GONE);
             if (count > 0) {
+                smooth();
                 invalidate();
             }
         }
