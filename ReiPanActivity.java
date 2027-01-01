@@ -793,6 +793,8 @@ public class ReiPanActivity extends SDLActivity {
                 apply("render.anisotropy", "1");
                 apply("smoothing.extra_presents", "0");
                 apply("shadow.filter", "none");
+                /* light: GPU per pixel, so the CPU no longer computes it */
+                apply("lighting.spotlights", "0".equals(extras) ? "fragment-all" : "vertex");
                 apply("render.smooth_2d", extras);
                 apply("ui.effects", extras);
                 showTab(2);

@@ -24,6 +24,7 @@ def write(path, text):
 
 
 HEADERS = '''#ifdef __ANDROID__ // REIPAN_665
+#include <SDL3/SDL_log.h>
 #include <sched.h>
 #include <stdio.h>
 #include <time.h>
@@ -68,7 +69,7 @@ static void ReiPan665Tick()
         }
         const bool ok = big >= 2 && big < cores &&
                         sched_setaffinity(0, sizeof(set), &set) == 0;
-        ReiPan_LogPrintf("[665] %d cores, %d big, game thread %s\n", cores, big,
+        SDL_Log("[665] %d cores, %d big, game thread %s", cores, big,
                          ok ? "pinned to big cores" : "not pinned");
     }
 #ifdef REIPAN_PGO_GEN
@@ -79,7 +80,7 @@ static void ReiPan665Tick()
         last = now;
         __llvm_profile_set_filename("/storage/emulated/0/FatalFrame3/reipan.profraw");
         const int failed = __llvm_profile_write_file();
-        ReiPan_LogPrintf("[665] pgo profile %s\n", failed ? "NOT written" : "written");
+        SDL_Log("[665] pgo profile %s", failed ? "NOT written" : "written");
     }
 #endif
 }
