@@ -236,6 +236,7 @@ public class ReiPanActivity extends SDLActivity {
     private static native void nativeRequestSave();
     private static native boolean nativeCheat(int which);
     private static native int nativeMinimap(float[] out);
+    private static native void nativeOpenMap();
     private static native void nativeSetCheat(int which, boolean on);
 
     /* True when the game started before it could read its folder. */
@@ -248,6 +249,8 @@ public class ReiPanActivity extends SDLActivity {
     /* {tab, "section.key" in reipan.ini (or ui.* for our own), label, choices} */
     private static final String[][] OPTIONS = {
             {"0", "ui.minimap", "Mini map", "1=Dekat|2=Jauh|0=Mati"},
+            {"0", "ui.minimap_size", "Ukuran mini map", "m=Sedang|s=Kecil|l=Besar"},
+            {"0", "ui.minimap_alpha", "Opasitas mini map", "60=60%|40=40%|85=85%"},
         {"0", "ui.fps", "Overlay FPS", "1=Nyala|0=Mati"},
         {"0", "ui.minimal", "Isi overlay", "0=Lengkap|1=Hanya FPS"},
         {"0", "ui.corner", "Letak overlay", "0=Tengah atas|1=Kanan atas|2=Kiri atas"},
@@ -425,8 +428,10 @@ public class ReiPanActivity extends SDLActivity {
 
     /* Penjelasan di bawah tiap pengaturan: {kunci, Indonesia, English}. */
     private static final String[][] HINTS = {
-        {"ui.minimap", "Denah ruangan di kiri atas. Dekat atau Jauh mengatur zoom.",
-                "Room map at the top left. Near or Far sets the zoom."},
+        {"ui.minimap_size", "Lebar kotak peta.", "Width of the map box."},
+        {"ui.minimap_alpha", "Makin kecil makin tembus pandang.", "Lower is more see-through."},
+        {"ui.minimap", "Denah ruangan di kanan atas. Ketuk untuk membuka peta.",
+                "Room map at the top right. Tap it to open the map."},
         {"ui.lang", "Bahasa untuk menu ini.",
                 "Language used by this menu."},
         {"ui.fps", "Menampilkan angka FPS di layar.",
@@ -1186,10 +1191,19 @@ public class ReiPanActivity extends SDLActivity {
     private void startMiniMap() {
         if (miniMap == null) {
             miniMap = new MiniMap(this);
-            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(112), dp(112),
-                    Gravity.TOP | Gravity.LEFT);
-            p.leftMargin = getResources().getDisplayMetrics().widthPixels * 17 / 100;
-            p.topMargin = dp(8);
+            FrameLayout.LayoutParams p =
+                    new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT);
+            /* ketuk: buka layar peta milik game (tutup dengan segitiga) */
+            miniMap.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    try {
+                        nativeOpenMap();
+                    } catch (UnsatisfiedLinkError ignored) {
+                        /* the native library is not loaded yet */
+                    }
+                }
+            });
             miniMap.setVisibility(View.GONE);
             addContentView(miniMap, p);
         }
@@ -1197,20 +1211,28 @@ public class ReiPanActivity extends SDLActivity {
         ui.post(miniMapTick);
     }
 
-    /* Denah ruangan dilihat dari atas; arah hadap karakter selalu ke atas. */
+    /* Kotak peta di kanan atas; arah hadap karakter selalu ke atas. */
     private final class MiniMap extends View {
         private final float[] data = new float[4 + 128 * 8];
         private final android.graphics.Paint paint =
                 new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Path path = new android.graphics.Path();
-        private float range = 350f;
+        private final android.graphics.Path rooms = new android.graphics.Path();
+        private final android.graphics.Path[] room = new android.graphics.Path[128];
+        private float range = 300f;
+        private int opacity = 60;
 
         MiniMap(Context context) {
             super(context);
+            for (int i = 0; i < room.length; i++) {
+                room[i] = new android.graphics.Path();
+            }
         }
 
         void refresh() {
             String mode = uiPrefs().getString("ui.minimap", "1");
+            String size = uiPrefs().getString("ui.minimap_size", "m");
+            opacity = Integer.parseInt(uiPrefs().getString("ui.minimap_alpha", "60"));
+            range = "2".equals(mode) ? 600f : 300f;
             int count = 0;
             if (!"0".equals(mode) && menu == null && editor == null) {
                 try {
@@ -1219,7 +1241,17 @@ public class ReiPanActivity extends SDLActivity {
                     /* the native library is not loaded yet */
                 }
             }
-            range = "2".equals(mode) ? 700f : 350f;
+            int screen = getResources().getDisplayMetrics().widthPixels;
+            int w = (int) (screen * ("s".equals(size) ? 0.15f
+                    : "l".equals(size) ? 0.23f : 0.19f));
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) getLayoutParams();
+            if (p.width != w) {
+                p.width = w;
+                p.height = w / 2;
+                p.leftMargin = (int) (screen * 0.855f) - w;
+                p.topMargin = dp(22);
+                setLayoutParams(p);
+            }
             setVisibility(count > 0 ? View.VISIBLE : View.GONE);
             if (count > 0) {
                 invalidate();
@@ -1228,52 +1260,54 @@ public class ReiPanActivity extends SDLActivity {
 
         @Override
         protected void onDraw(android.graphics.Canvas c) {
-            float mid = getWidth() / 2f, radius = mid - dp(2), scale = radius / range;
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, scale = cx / range;
             float px = data[0], pz = data[1];
             float sin = (float) Math.sin(data[2]), cos = (float) Math.cos(data[2]);
+            int n = (int) data[3];
 
-            path.reset();
-            path.addCircle(mid, mid, radius, android.graphics.Path.Direction.CW);
-            c.save();
-            c.clipPath(path);
-            c.drawColor(0x99000000);
-            for (int i = 0, n = (int) data[3]; i < n; i++) {
-                path.reset();
+            c.saveLayerAlpha(0f, 0f, getWidth(), getHeight(), opacity * 255 / 100);
+            c.clipRect(0, 0, getWidth(), getHeight());
+            c.drawColor(0xFF17131A);
+            for (int i = 0; i < n; i++) {
+                android.graphics.Path r = room[i];
+                r.reset();
                 for (int k = 0; k < 4; k++) {
                     float dx = data[4 + i * 8 + k * 2] - px, dz = data[5 + i * 8 + k * 2] - pz;
-                    float x = mid + (dx * cos - dz * sin) * scale;
-                    float y = mid - (dx * sin + dz * cos) * scale;
+                    float x = cx + (dx * cos - dz * sin) * scale;
+                    float y = cy - (dx * sin + dz * cos) * scale;
                     if (k == 0) {
-                        path.moveTo(x, y);
+                        r.moveTo(x, y);
                     } else {
-                        path.lineTo(x, y);
+                        r.lineTo(x, y);
                     }
                 }
-                path.close();
-                paint.setStyle(android.graphics.Paint.Style.FILL);
-                paint.setColor(0x55C9B98A);
-                c.drawPath(path, paint);
-                paint.setStyle(android.graphics.Paint.Style.STROKE);
-                paint.setStrokeWidth(dp(1));
-                paint.setColor(0xFFC9B98A);
-                c.drawPath(path, paint);
+                r.close();
             }
-            c.restore();
-
+            /* Garis dulu, isi belakangan: garis di dalam denah tertutup,
+             * sehingga hanya dinding luarnya yang terlihat. */
             paint.setStyle(android.graphics.Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2));
-            paint.setColor(0xFF9C8455);
-            c.drawCircle(mid, mid, radius, paint);
-
-            path.reset();
-            path.moveTo(mid, mid - dp(7));
-            path.lineTo(mid + dp(5), mid + dp(5));
-            path.lineTo(mid, mid + dp(2));
-            path.lineTo(mid - dp(5), mid + dp(5));
-            path.close();
+            paint.setStrokeWidth(dp(3));
+            paint.setColor(0xFFD2B483);
+            for (int i = 0; i < n; i++) {
+                c.drawPath(room[i], paint);
+            }
             paint.setStyle(android.graphics.Paint.Style.FILL);
-            paint.setColor(0xFFE0483E);
-            c.drawPath(path, paint);
+            paint.setColor(0xFF5B465C);
+            for (int i = 0; i < n; i++) {
+                c.drawPath(room[i], paint);
+            }
+
+            /* sorot senter, lalu titik karakter */
+            rooms.reset();
+            rooms.moveTo(cx, cy);
+            rooms.lineTo(cx - dp(11), cy - dp(20));
+            rooms.lineTo(cx + dp(11), cy - dp(20));
+            rooms.close();
+            paint.setColor(0x66FFE2A0);
+            c.drawPath(rooms, paint);
+            paint.setColor(0xFFFFD66B);
+            c.drawCircle(cx, cy, dp(3), paint);
+            c.restore();
         }
     }
 

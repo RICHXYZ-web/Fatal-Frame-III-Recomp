@@ -976,6 +976,61 @@ Java_org_reipan_fatalframe3_ReiPanActivity_nativeMinimap(JNIEnv *env, jclass, jf
 ''')
 
 
+# ---- mini map: hanya saat bebas berjalan, dan ketuk untuk membuka peta --------
+patch(H, 'void ReiPan_CheatAddPoints(void);\n',
+      'void ReiPan_CheatAddPoints(void);\n'
+      'int  ReiPan_MapTap(int can_open);   // dipanggil saat pemain bebas berjalan\n')
+
+patch(A, 'static void MinimapFrame()\n{\n',
+      'static std::atomic<bool> g_map_tap{false};\n'
+      'static bool              g_map_roaming;\n\n'
+      'static void MinimapFrame()\n{\n'
+      '    const bool roaming = g_map_roaming; // diisi frame sebelumnya\n'
+      '    g_map_roaming = false;\n')
+patch(A, 'PLYR_WRK *plyr = ReiPan_WarpInGame() ? ingame_wrk.plyr_wrk : nullptr;',
+      'PLYR_WRK *plyr = roaming && ReiPan_WarpInGame() ? ingame_wrk.plyr_wrk : nullptr;')
+patch(A, 'void ReiPan_AssistsFrame(void)\n{\n',
+      '''int ReiPan_MapTap(int can_open)
+{
+#ifdef __ANDROID__
+    g_map_roaming = can_open != 0;
+    const bool tap = g_map_tap.exchange(false);
+    return tap && can_open;
+#else
+    (void)can_open;
+    return 0;
+#endif
+}
+
+void ReiPan_AssistsFrame(void)
+{
+''')
+
+with open(A, encoding="utf-8", newline="") as f:
+    t = f.read()
+if "nativeOpenMap" not in t:
+    with open(A, "w", encoding="utf-8", newline="") as f:
+        f.write(t + '''
+#ifdef __ANDROID__
+extern "C" JNIEXPORT void JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeOpenMap(JNIEnv *, jclass)
+{
+    g_map_tap = true;
+}
+#endif
+''')
+
+I = "src/ingame/ingame.c"
+patch(I, '    if (IsMapEnable() && CheckPadTrgPlaySe(pad_key[PAD_KEY_MAP] | pad_key[PAD_KEY_MAP2], -1, 0))\n',
+      '    if (ReiPan_MapTap(IsMapEnable()) ||\n'
+      '        (IsMapEnable() && CheckPadTrgPlaySe(pad_key[PAD_KEY_MAP] | pad_key[PAD_KEY_MAP2], -1, 0)))\n')
+with open(I, encoding="utf-8", newline="") as f:
+    t = f.read()
+if 'reipan_assists.h' not in t:
+    with open(I, "w", encoding="utf-8", newline="") as f:
+        f.write(t.replace('#include', '#include "reipan/debug/reipan_assists.h"\n#include', 1))
+
+
 # ---- satu file log saja -------------------------------------------------------
 # reipan.log ditimpa setiap game dibuka (juga kalau sudah mencapai 4 MB);
 # tidak ada lagi reipan.1.log dan seterusnya.
