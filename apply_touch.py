@@ -1173,3 +1173,104 @@ if "ReiPan_TexLog" not in s:
                   '#include <SDL3/SDL_log.h>\n#include <unordered_set>\n#endif\n')
     open(P, "w", encoding="utf-8").write(s)
     print("patched:", P)
+
+# ---- gyro ponsel untuk Camera Obscura ---------------------------------------
+# Memakai jalur gyro bawaan: hanya bergerak saat kamera diangkat.  Gamepad,
+# kalau tersambung, tetap memakai gyro miliknya sendiri.
+G = "src/reipan/io/reipan_gyro.cpp"
+
+patch(G, '#include <SDL3/SDL_sensor.h>\n',
+      '#include <SDL3/SDL_sensor.h>\n'
+      '#ifdef __ANDROID__\n'
+      '#include <SDL3/SDL_init.h>\n'
+      '#include <SDL3/SDL_video.h>\n'
+      '#endif\n')
+
+patch(G, '/* One gyro sample: learn the bias',
+      r'''#ifdef __ANDROID__
+SDL_Sensor  *g_phone;
+SDL_SensorID g_phone_id;
+int          g_phone_searched;
+
+/* The phone's own gyro stands in while no gamepad is open. */
+void SyncPhone()
+{
+    const bool want = g_gamepad == nullptr && g_set.look;
+
+    if (!want)
+    {
+        if (g_phone != nullptr)
+        {
+            SDL_CloseSensor(g_phone);
+            g_phone = nullptr;
+            g_has = 0;
+            g_active = 0;
+            ClearMotion();
+        }
+        return;
+    }
+    if (g_phone != nullptr || g_phone_searched)
+    {
+        return;
+    }
+    if (!SDL_InitSubSystem(SDL_INIT_SENSOR))
+    {
+        g_phone_searched = 1;
+        SDL_Log("ReiPan: no sensors: %s", SDL_GetError());
+        return;
+    }
+    int count = 0;
+    SDL_SensorID *ids = SDL_GetSensors(&count);
+    for (int i = 0; ids != nullptr && i < count && g_phone == nullptr; i++)
+    {
+        if (SDL_GetSensorTypeForID(ids[i]) == SDL_SENSOR_GYRO)
+        {
+            g_phone = SDL_OpenSensor(ids[i]);
+        }
+    }
+    SDL_free(ids);
+    if (g_phone == nullptr)
+    {
+        g_phone_searched = 1;
+        SDL_Log("ReiPan: this phone reports no gyro");
+        return;
+    }
+    g_phone_id = SDL_GetSensorID(g_phone);
+    ResetCalibration();
+    g_has = 1;
+    g_active = 1;
+    g_rate_hz = 60.0f;
+    SDL_Log("ReiPan: gyro aiming uses the phone");
+}
+#endif
+
+/* One gyro sample: learn the bias''')
+
+patch(G, '    case SDL_EVENT_WINDOW_FOCUS_LOST:\n',
+      '''#ifdef __ANDROID__
+    case SDL_EVENT_SENSOR_UPDATE:
+        if (g_phone != nullptr && event->sensor.which == g_phone_id)
+        {
+            /* The sensor's axes are those of the phone held upright; turn
+             * them to a pad's for the way the screen is held. */
+            const float side =
+                SDL_GetCurrentDisplayOrientation(SDL_GetPrimaryDisplay()) ==
+                        SDL_ORIENTATION_LANDSCAPE_FLIPPED ? -1.0f : 1.0f;
+            const float w[3] = {-side * event->sensor.data[1],
+                                side * event->sensor.data[0],
+                                event->sensor.data[2]};
+            Sample(w, event->sensor.sensor_timestamp != 0
+                          ? event->sensor.sensor_timestamp
+                          : event->sensor.timestamp);
+        }
+        return;
+#endif
+
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+''')
+
+patch(G, 'void ReiPan_GyroPoll(void)\n{\n',
+      'void ReiPan_GyroPoll(void)\n{\n'
+      '#ifdef __ANDROID__\n'
+      '    SyncPhone();\n'
+      '#endif\n')
