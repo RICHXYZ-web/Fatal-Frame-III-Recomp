@@ -1203,7 +1203,7 @@ public class ReiPanActivity extends SDLActivity {
         private final android.graphics.Paint paint =
                 new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path path = new android.graphics.Path();
-        private float range = 1500f;
+        private float range = 350f;
 
         MiniMap(Context context) {
             super(context);
@@ -1219,7 +1219,7 @@ public class ReiPanActivity extends SDLActivity {
                     /* the native library is not loaded yet */
                 }
             }
-            range = "2".equals(mode) ? 3000f : 1500f;
+            range = "2".equals(mode) ? 700f : 350f;
             setVisibility(count > 0 ? View.VISIBLE : View.GONE);
             if (count > 0) {
                 invalidate();

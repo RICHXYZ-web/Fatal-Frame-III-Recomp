@@ -976,6 +976,18 @@ Java_org_reipan_fatalframe3_ReiPanActivity_nativeMinimap(JNIEnv *env, jclass, jf
 ''')
 
 
+# ---- satu file log saja -------------------------------------------------------
+# reipan.log ditimpa setiap game dibuka (juga kalau sudah mencapai 4 MB);
+# tidak ada lagi reipan.1.log dan seterusnya.
+patch("src/reipan/io/reipan_log.cpp",
+      'constexpr std::size_t kRotateFiles = 3u;\n',
+      '#ifdef __ANDROID__\n'
+      'constexpr std::size_t kRotateFiles = 0u;\n'
+      '#else\n'
+      'constexpr std::size_t kRotateFiles = 3u;\n'
+      '#endif\n')
+
+
 # ---- FPS / resolution line: hand the sizes to the Java overlay -----------------
 R = "src/reipan/rendering/reipan_renderer.cpp"
 patch(R,
