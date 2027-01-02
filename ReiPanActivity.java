@@ -367,7 +367,7 @@ public class ReiPanActivity extends SDLActivity {
             {"Menambah 100.000 poin untuk upgrade kamera (maksimum 999.999). Tekan saat sedang bermain.", "Adds 100,000 camera upgrade points (999,999 at most). Tap while a game is running."},
             {"Bekerja saat sedang bermain. Cheat nonaktif lagi setelah game ditutup.", "Works while a game is running. Cheats turn off when the game is closed."},
             {"Poin ditambahkan.", "Points added."},
-            {"Mode ringan (Snapdragon 665)", "Light mode (Snapdragon 665)"},
+            {"Mode ringan", "Light mode"},
             {"Skala 1x, tanpa anti-aliasing, anisotropic, dan efek distorsi. Gambar kurang tajam.", "1x scale, no anti-aliasing, anisotropic filtering or distortion effects. Less sharp."},
             {"Kembalikan grafis standar", "Restore standard graphics"},
             {"Distorsi hantu", "Ghost distortion"},
@@ -712,7 +712,7 @@ public class ReiPanActivity extends SDLActivity {
                 }
             });
         } else if (tab == 2) {
-            preset("Mode ringan (Snapdragon 665)",
+            preset("Mode ringan",
                     "Skala 1x, tanpa anti-aliasing, anisotropic, dan efek distorsi. Gambar kurang tajam.",
                     "1.0000", "1", "0");
             preset("Kembalikan grafis standar",
