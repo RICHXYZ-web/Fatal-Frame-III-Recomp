@@ -234,6 +234,7 @@ public class ReiPanActivity extends SDLActivity {
     private static native void nativeReloadConfig();
     private static native void nativeSetEffects(boolean on);
     private static native void nativeSetFx(boolean distort, boolean glow);
+    private static native void nativeSetStretch(boolean on);
     private static native void nativeRequestSave();
     private static native boolean nativeCheat(int which);
     private static native int nativeMinimap(float[] out);
@@ -258,6 +259,8 @@ public class ReiPanActivity extends SDLActivity {
         {"0", "ui.corner", "Letak overlay", "0=Tengah atas|1=Kanan atas|2=Kiri atas"},
         {"2", "render.mode", "Mode resolusi", "native=Native PS2|match_window=Ikut layar|window_scale=Skala layar"},
         {"2", "render.scale", "Skala resolusi", "1.0000=1x|1.2500=1.25x|1.5000=1.5x|2.0000=2x"},
+        {"2", "render.aspect", "Aspek rasio", "auto=Ikut layar|original=Asli PS2|4:3=4:3|16:9=16:9"},
+        {"2", "ui.stretch", "Stretch layar penuh", "0=Mati|1=Nyala"},
         {"2", "grade.brightness", "Kecerahan", "1.000=1.0|1.250=1.25|1.500=1.5|1.750=1.75"},
         {"2", "grade.contrast", "Kontras", "0.900=0.9|1.000=1.0|1.100=1.1"},
         {"3", "ui.fx_distort", "Distorsi hantu", "1=Nyala|0=Mati"},
@@ -389,6 +392,9 @@ public class ReiPanActivity extends SDLActivity {
             {"Ikut layar", "Match screen"},
             {"Skala layar", "Window scale"},
             {"Skala resolusi", "Resolution scale"},
+            {"Aspek rasio", "Aspect ratio"},
+            {"Asli PS2", "PS2 original"},
+            {"Stretch layar penuh", "Stretch to full screen"},
             {"Kecerahan", "Brightness"},
             {"Kontras", "Contrast"},
             {"Efek distorsi hantu & glow", "Ghost distortion & glow effects"},
@@ -458,6 +464,10 @@ public class ReiPanActivity extends SDLActivity {
                 "How the picture size is chosen: PS2 native, the screen, or a scale."},
         {"render.scale", "Makin besar makin tajam, tetapi GPU makin berat.",
                 "Higher is sharper but harder on the GPU."},
+        {"render.aspect", "Makin sempit makin ringan. Selain Ikut layar, nyalakan Stretch agar penuh.",
+                "Narrower is lighter. With anything but Match screen, turn on Stretch to fill."},
+        {"ui.stretch", "Meregangkan gambar memenuhi layar. Gambar jadi tampak melebar.",
+                "Stretches the picture to fill the screen. It looks wider."},
         {"grade.brightness", "Mencerahkan gambar game.",
                 "Makes the game picture brighter."},
         {"grade.contrast", "Mengatur beda antara bagian terang dan gelap.",
@@ -1020,6 +1030,7 @@ public class ReiPanActivity extends SDLActivity {
                 /* the old combined switch stays on; the two below decide */
                 nativeSetEffects(true);
                 nativeSetFx(fx("ui.fx_distort"), fx("ui.fx_glow"));
+                nativeSetStretch("1".equals(uiPrefs().getString("ui.stretch", "0")));
                 long now = SystemClock.elapsedRealtimeNanos();
                 if (lastStatsNs != 0 && stats[1] > 0) {
                     double fps = (stats[0] - lastFrames) * 1e9 / (now - lastStatsNs);

@@ -38,6 +38,8 @@ int ReiPan_AndroidEffectsOn(void);
 /* The two separate switches: ghost distortion and room glow. */
 int ReiPan_AndroidDistortOn(void);
 int ReiPan_AndroidGlowOn(void);
+/* Fill the whole screen, whatever the picture's aspect. */
+int ReiPan_AndroidStretchOn(void);
 /* 1 once when "save anywhere" was tapped in the last second. */
 int ReiPan_AndroidTakeSaveRequest(void);
 void ReiPan_AndroidSetResolution(int render_w, int render_h, int out_w, int out_h,

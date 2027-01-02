@@ -1326,6 +1326,21 @@ for F, old, new in (
         print("patched:", F)
 
 
+# ---- optional: stretch the picture over the whole screen --------------------------
+FIT = (
+    "        FitAspect((double)swapchain_width, (double)swapchain_height,\n"
+    "                  (double)render_width / (double)render_height, &dst_x, &dst_y,\n"
+    "                  &dst_w, &dst_h);\n")
+patch("src/reipan/rendering/reipan_renderer.cpp", FIT, FIT + (
+    "        if (ReiPan_AndroidStretchOn())\n"
+    "        {\n"
+    "            dst_x = 0.0;\n"
+    "            dst_y = 0.0;\n"
+    "            dst_w = (double)swapchain_width;\n"
+    "            dst_h = (double)swapchain_height;\n"
+    "        }\n"))
+
+
 # ---- photo result screen: never wait for ever on the ghost's voice ---------------
 # Step 8 (the hint picture) stays up while its sound stream plays.  A stream
 # that never reports its end left the game on the photo for good.

@@ -85,6 +85,7 @@ std::atomic<bool> g_reload{false};
 std::atomic<bool> g_effects{true};
 std::atomic<bool> g_fx_distort{true};
 std::atomic<bool> g_fx_glow{true};
+std::atomic<bool> g_stretch{false};
 /* SDL ticks of the last "save anywhere" tap, 0 when none is waiting. */
 std::atomic<Uint64> g_save_tap{0};
 /* render w, render h, output w, output h, dynamic resolution % */
@@ -169,6 +170,18 @@ Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetFx(
 int ReiPan_AndroidDistortOn(void)
 {
     return g_effects.load() && g_fx_distort.load() ? 1 : 0;
+}
+
+JNIEXPORT void JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetStretch(
+    JNIEnv *, jclass, jboolean on)
+{
+    g_stretch.store(on != 0);
+}
+
+int ReiPan_AndroidStretchOn(void)
+{
+    return g_stretch.load() ? 1 : 0;
 }
 
 int ReiPan_AndroidGlowOn(void)
