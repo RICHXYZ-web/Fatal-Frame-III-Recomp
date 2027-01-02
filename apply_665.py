@@ -184,6 +184,22 @@ POINTS = [
      "int ReiPan_RendererDrawResidentMesh("),
 ]
 
+# Panggilan di dalam IngameDrawSub, untuk memecah "gambar_lain".
+CALLS = [
+    ("g_muat_peta", "MapLoadCheckLoadNow();"),
+    ("g_langit", "EffSoraDraw();"),
+    ("g_morph_ruang", "IngameDrawRoomMorph();"),
+    ("g_peta", "MapDrawAll();"),
+    ("g_adegan", "CineDraw();"),
+    ("g_kirim_font", "FontTexSendVram();"),
+    ("g_snapshot_peta", "MapSnapUpdate(ingame_wrk.plyr_wrk->pos);"),
+    ("g_efek_layar", "EffectDrawMain(skip & 0x2000);"),
+    ("g_lilin", "GetCandleControl()->Draw();"),
+    ("g_kedip_hantu", "EneBlinkCapture();"),
+    ("g_radio_teks", "RadioDraw();"),
+    ("g_salin_buffer", "EffectOthBufCopy();"),
+]
+
 
 def definition_brace(text, sig):
     """Posisi '{' definisi sig (deklarasi yang berakhir ';' dilewati)."""
@@ -211,6 +227,80 @@ for name, path, sig in POINTS:
         write(path, text)
         print("patched:", path, name)
     found.append(name)
+
+IG = "src/ingame/ingame.c"
+text = read(IG)
+begin = text.find("\nvoid IngameDrawSub(")
+end = text.find("\n}\n", begin)
+body = text[begin:end]
+for name, call in CALLS:
+    mark = "ReiPanUkur ukur_(kUkur_%s);" % name
+    if mark not in body:
+        line = re.compile(r"^( +)" + re.escape(call) + r"$", re.M)
+        body, n = line.subn(lambda m: "%s{ %s %s }" % (m[1], mark, call), body)
+        if n == 0:
+            print("PERINGATAN: titik ukur %s dilewati" % name)
+write(IG, text[:begin] + body + text[end:])
+POINTS += [(name, None, None) for name, _ in CALLS]
+
+# ---- optimasi: warna ruangan saat pencahayaan di GPU ("fragment-all") ---------
+# Hasil gambar sama; hanya kerja ganda di CPU yang dibuang.
+text = read(M)
+anchor = "    /* The baked colour is three components; alpha stays"
+fast = '''    /* ReiPan665: pencahayaan di GPU, jadi tulis warna sekali saja. */
+    if (!g_dbg_nolighting && local_world != nullptr && vuvn_data != nullptr &&
+        vuvn_desc != nullptr && fragment_lights != nullptr &&
+        (fragment_lights->config[2] & REIPAN_VU1_TERM_DIRECTIONAL) != 0)
+    {
+        const float alpha =
+            Ps2AlphaFloat(fragment_lights->directional_diffuse[0][3]);
+        const bool monotone = gra3dIsMonotoneDrawEnable() != 0;
+        colors.resize((size_t)vertex_count * 4);
+        float *out = colors.data();
+        for (int i = 0; i < vertex_count; i++, out += 4)
+        {
+            float r = c != nullptr ? c[i * 3 + 0] : 0.0f;
+            float g = c != nullptr ? c[i * 3 + 1] : 0.0f;
+            float b = c != nullptr ? c[i * 3 + 2] : 0.0f;
+            if (monotone)
+            {
+                r = g = b = (r + g + b) / 3.0f;
+            }
+            out[0] = Ps2ColorFloat(r);
+            out[1] = Ps2ColorFloat(g);
+            out[2] = Ps2ColorFloat(b);
+            out[3] = alpha;
+        }
+        return;
+    }
+
+'''
+push = '''            for (int j = 0; j < vertex_count; j++)
+            {
+                PushPresetColor(rgba, lit.data(), j);
+            }
+'''
+bulk = '''            if (!g_dbg_flatcolor && lit.size() >= (size_t)vertex_count * 4)
+            {
+                /* ReiPan665: salin satu blok, bukan satu angka per kali. */
+                rgba.insert(rgba.end(), lit.data(),
+                            lit.data() + (size_t)vertex_count * 4);
+            }
+            else
+            {
+                for (int j = 0; j < vertex_count; j++)
+                {
+                    PushPresetColor(rgba, lit.data(), j);
+                }
+            }
+'''
+if "ReiPan665: pencahayaan di GPU" not in text:
+    if text.count(anchor) == 1 and text.count(push) == 1:
+        text = text.replace(anchor, fast + anchor).replace(push, bulk)
+        write(M, text)
+        print("patched:", M, "optimasi warna ruangan")
+    else:
+        print("PERINGATAN: optimasi warna ruangan dilewati")
 
 H = "src/reipan/debug/reipan_assists.h"
 head = read(H)
@@ -311,7 +401,7 @@ static void UkurFrame()
         SDL_Log("[ukur] area %d | %.1f fps | cpu %d MHz | lampu %d | terukur %.1f ms",
                 (int)GetPlyrAreaNo(), frames * 1.0e9 / (double)(now - since),
                 UkurMhz(), ReiPan_RendererGetLightingMode(), sum);
-        char line[1500];
+        char line[2000];
         int used = 0;
         for (int k = 0; k < kUkurCount && used < (int)sizeof(line) - 64; k++)
         {
@@ -342,4 +432,4 @@ static void UkurFrame()
     src = src.replace(anchor, body + anchor + "    UkurFrame();\n")
     write(A, '#include <SDL3/SDL_log.h>\n#include <stdio.h>\n'
              '#include "reipan/rendering/reipan_renderer.h"\n' + src)
-    print("patched:", A, "ukur,", len(found), "dari", len(POINTS), "titik")
+    print("patched:", A, "ukur,", len(found), "dari", len(POINTS) - len(CALLS), "titik utama")
