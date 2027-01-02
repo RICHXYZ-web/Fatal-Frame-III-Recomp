@@ -1306,17 +1306,17 @@ if "reipan_released" not in s:
 
 
 # ---- optional: skip ghost distortion and the room glow ---------------------------
-DECL = "int ReiPan_AndroidEffectsOn(void);\n"
+DECL = "int ReiPan_AndroidDistortOn(void);\nint ReiPan_AndroidGlowOn(void);\n"
 patch("src/reipan/rendering/reipan_renderer.cpp",
       "    if (glow == nullptr || !g_frame_active || !EnsureRenderer())\n",
-      "    if (!ReiPan_AndroidEffectsOn() ||\n        glow == nullptr || !g_frame_active || !EnsureRenderer())\n")
+      "    if (!ReiPan_AndroidGlowOn() ||\n        glow == nullptr || !g_frame_active || !EnsureRenderer())\n")
 for F, old, new in (
     ("src/graphics/effect/effect.c", "SetPartsDeform(ec);",
-     "if (ReiPan_AndroidEffectsOn()) SetPartsDeform(ec);"),
+     "if (ReiPan_AndroidDistortOn()) SetPartsDeform(ec);"),
     ("src/ingame/ingame_effect.c", "static void IgEffectSubFuncPDeformMain(void)\n{\n",
-     "static void IgEffectSubFuncPDeformMain(void)\n{\n    if (!ReiPan_AndroidEffectsOn())\n        return;\n")):
+     "static void IgEffectSubFuncPDeformMain(void)\n{\n    if (!ReiPan_AndroidDistortOn())\n        return;\n")):
     s = open(F, encoding="utf-8").read()
-    if "ReiPan_AndroidEffectsOn" not in s:
+    if "ReiPan_AndroidDistortOn" not in s:
         if s.count(old) != 1:
             sys.exit("ERROR: effect hook not found in " + F)
         s = s.replace(old, new)

@@ -83,6 +83,8 @@ std::atomic<int> g_frames{0};
 std::atomic<int> g_aiming{0};
 std::atomic<bool> g_reload{false};
 std::atomic<bool> g_effects{true};
+std::atomic<bool> g_fx_distort{true};
+std::atomic<bool> g_fx_glow{true};
 /* SDL ticks of the last "save anywhere" tap, 0 when none is waiting. */
 std::atomic<Uint64> g_save_tap{0};
 /* render w, render h, output w, output h, dynamic resolution % */
@@ -154,6 +156,24 @@ Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetEffects(JNIEnv *, jclass, jb
 int ReiPan_AndroidEffectsOn(void)
 {
     return g_effects.load() ? 1 : 0;
+}
+
+JNIEXPORT void JNICALL
+Java_org_reipan_fatalframe3_ReiPanActivity_nativeSetFx(
+    JNIEnv *, jclass, jboolean distort, jboolean glow)
+{
+    g_fx_distort.store(distort != 0);
+    g_fx_glow.store(glow != 0);
+}
+
+int ReiPan_AndroidDistortOn(void)
+{
+    return g_effects.load() && g_fx_distort.load() ? 1 : 0;
+}
+
+int ReiPan_AndroidGlowOn(void)
+{
+    return g_effects.load() && g_fx_glow.load() ? 1 : 0;
 }
 
 extern "C" JNIEXPORT void JNICALL
