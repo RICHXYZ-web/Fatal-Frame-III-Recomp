@@ -433,3 +433,113 @@ static void UkurFrame()
     write(A, '#include <SDL3/SDL_log.h>\n#include <stdio.h>\n'
              '#include "reipan/rendering/reipan_renderer.h"\n' + src)
     print("patched:", A, "ukur,", len(found), "dari", len(POINTS) - len(CALLS), "titik utama")
+
+# ---- optimasi: tekstur font tidak dikirim ulang kalau tidak berubah ----------
+# Game PS2 mengirim semua tekstur font ke VRAM tiap frame.  Di sini dilewati
+# selama sumbernya DAN isi VRAM tujuannya masih persis sama (dicek lewat hash),
+# jadi kalau ada yang menimpa area itu, font langsung dikirim lagi.
+GS = "src/reipan/gs/reipan_gs.cpp"
+FONT = "src/graphics/graph2d/font.c"
+gs = read(GS)
+font = read(FONT)
+state_at = "void ReiPan_GsClear(void)\n{"
+hook_at = "    g_first_upload_done = true;\n    if (g_upload_observer != nullptr)"
+tail_at = "uint64_t ReiPan_GetTextureHash(sceGsTex0 *tex0)\n{"
+send = "    PK4SendVram(ReiPan_GetHostPointer(FONT_TEX_ADRS), 0, -1, -1);\n"
+if "ReiPan_GsFontCached" not in gs:
+    if all(gs.count(a) == 1 for a in (state_at, hook_at, tail_at)) and font.count(send) == 1:
+        gs = gs.replace(state_at, '''/* ReiPan665: area VRAM yang ditulis kiriman font. */
+static std::vector<std::pair<int, int>> g_font_spans;
+static bool g_font_recording = false;
+static uint64_t g_font_signature = 0;
+
+''' + state_at)
+        # Area yang dicatat sengaja dilebihkan: semua halaman GS 8 KB yang
+        # mungkin tersentuh oleh persegi unggahan ini.
+        gs = gs.replace(hook_at, '''    if (g_font_recording)
+    {
+        const int psm = (int)image_load->bitbltbuf.DPSM;
+        int page_w = 64;
+        int page_h = 32;
+        if (psm == ReiPan::GS::PSMCT16 || psm == ReiPan::GS::PSMCT16S)
+        {
+            page_h = 64;
+        }
+        else if (psm == ReiPan::GS::PSMT8)
+        {
+            page_w = 128;
+            page_h = 64;
+        }
+        else if (psm == ReiPan::GS::PSMT4)
+        {
+            page_w = 128;
+            page_h = 128;
+        }
+        const int across = std::max(
+            1, ((int)image_load->bitbltbuf.DBW * 64 + page_w - 1) / page_w);
+        const int down = ((int)image_load->trxpos.DSAY +
+                          (int)image_load->trxreg.RRH + page_h - 1) / page_h;
+        const int from = (int)image_load->bitbltbuf.DBP * 256;
+        const int to = std::min(from + (across * down + 1) * 8192,
+                                (int)ReiPan::GS::kGsVramSize);
+        if (from >= 0 && from < to)
+        {
+            g_font_spans.push_back({from, to - from});
+        }
+    }
+
+''' + hook_at)
+        gs = gs.replace(tail_at, '''static uint64_t FontSignature(const void *source, int size)
+{
+    uint64_t hash = HashBytes(static_cast<const uint8_t *>(source), size, 0);
+    for (const auto &span : g_font_spans)
+    {
+        hash = HashBytes(&ReiPan::GS::gsHelper.mem_[(size_t)span.first],
+                         span.second, hash);
+    }
+    return hash;
+}
+
+int ReiPan_GsFontCached(const void *source, int size)
+{
+    return !g_font_spans.empty() &&
+                   FontSignature(source, size) == g_font_signature
+               ? 1
+               : 0;
+}
+
+void ReiPan_GsFontRecord(const void *source, int size, int begin)
+{
+    if (begin != 0)
+    {
+        g_font_spans.clear();
+        g_font_recording = true;
+        return;
+    }
+    g_font_recording = false;
+    g_font_signature = FontSignature(source, size);
+}
+
+''' + tail_at)
+        font = font.replace(send, '''    const void *pack = ReiPan_GetHostPointer(FONT_TEX_ADRS);
+    const int size = 0x703b0; /* FONT_TEX_PK4, ukuran setelah di-decode */
+    if (ReiPan_GsFontCached(pack, size))
+    {
+        return;
+    }
+    ReiPan_GsFontRecord(pack, size, 1);
+    PK4SendVram(ReiPan_GetHostPointer(FONT_TEX_ADRS), 0, -1, -1);
+    ReiPan_GsFontRecord(pack, size, 0);
+''')
+        font = re.sub(r"^void FontTexSendVram\(void\)\n\{",
+                      'extern "C" int ReiPan_GsFontCached(const void *source, int size);\\n'
+                      'extern "C" void ReiPan_GsFontRecord(const void *source, int size,\\n'
+                      '                                    int begin);\\n\\n'
+                      "void FontTexSendVram(void)\\n{", font, count=1, flags=re.M)
+        decl = "void ReiPan_GsClear(void)\\n{"
+        gs = gs.replace(decl, decl, 1)
+        write(GS, gs)
+        write(FONT, font)
+        print("patched: cache tekstur font")
+    else:
+        print("PERINGATAN: cache tekstur font dilewati")
